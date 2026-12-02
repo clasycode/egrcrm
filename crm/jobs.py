@@ -1,12 +1,14 @@
 """One queue for web/CLI, isolated candidates, bounded retries and durable run history."""
 from datetime import timedelta
 import time
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from .models import CollectionJob,CollectorSettings,ImportDay,SourceControl,Candidate,Company,CollectionRun,RunDay,RunCompany,JobAttempt
+from .models import ActiveSnapshot, CollectionJob,CollectorSettings,ImportDay,SourceControl,Candidate,Company,CollectionRun,RunDay,RunCompany,JobAttempt
 from .importer import discover,enrich
-from .egr import Client,SourceError,SourceCancelled
+from .egr import Client, EndpointUnavailable, InvalidResponse, SourceError, SourceCancelled, SourcePaused
+from .state_snapshots import apply_snapshot, classify
 from .leases import acquire,release,assert_current,is_current
 
 MAX_ATTEMPTS=3
@@ -19,6 +21,27 @@ def enqueue_lookup(unp,priority=0):
         job.state,job.message,job.attempts,job.retry_at='pending','',0,None
         job.save(update_fields=['state','message','attempts','retry_at','updated_at'])
     return job
+
+def enqueue_profile(unp):
+    job, _ = CollectionJob.objects.get_or_create(
+        key=f'profile:{unp}', defaults={'kind': 'profile', 'unp': unp, 'priority': 0},
+    )
+    if job.state in ('done', 'error', 'cancelled'):
+        job.state, job.message, job.attempts, job.retry_at = 'pending', '', 0, None
+        job.save(update_fields=['state','message','attempts','retry_at','updated_at'])
+    return job
+
+
+def enqueue_snapshot(day, *, manual=False):
+    job, created = CollectionJob.objects.get_or_create(
+        key=f'active:{day.isoformat()}', defaults={'kind': 'snap_now' if manual else 'snapshot', 'priority': 10},
+    )
+    if manual and not created and job.state in ('pending', 'error', 'cancelled'):
+        job.kind = 'snap_now'
+        job.state, job.message, job.attempts, job.retry_at = 'pending', '', 0, None
+        job.save(update_fields=['kind', 'state', 'message', 'attempts', 'retry_at', 'updated_at'])
+    return job
+
 
 def enqueue_day(day,refresh=False):
     interval,_=ImportDay.objects.get_or_create(day=day)
@@ -68,10 +91,13 @@ def schedule_due(now=None):
     with transaction.atomic():
         config,_=CollectorSettings.objects.get_or_create(pk=1)
         config=CollectorSettings.objects.select_for_update().get(pk=1)
-        if config.enabled and config.last_scheduled!=now.date() and now.time().replace(tzinfo=None)>=config.run_at:
-            start=now.date()-timedelta(days=config.lookback)
-            if config.last_scheduled: start=min(start,config.last_scheduled)
-            enqueue_period(start,now.date()-timedelta(days=1),title='Автоматическое обновление '+now.strftime('%d.%m.%Y'),refresh_recent=config.lookback)
+        if config.enabled and (settings.EGR_LEGACY_PERIOD or settings.EGR_LIVE_SNAPSHOTS) and config.last_scheduled!=now.date() and now.time().replace(tzinfo=None)>=config.run_at:
+            if settings.EGR_LIVE_SNAPSHOTS:
+                enqueue_snapshot(now.date())
+            else:
+                start=now.date()-timedelta(days=config.lookback)
+                if config.last_scheduled: start=min(start,config.last_scheduled)
+                enqueue_period(start,now.date()-timedelta(days=1),title='Автоматическое обновление '+now.strftime('%d.%m.%Y'),refresh_recent=config.lookback)
             config.last_scheduled=now.date();config.save(update_fields=['last_scheduled'])
         for row in Company.objects.filter(admitted_at__isnull=True,next_contact_check__lte=now,contact_retry_stage__lt=2).order_by('next_contact_check')[:100]:
             existing=CollectionJob.objects.filter(key='unp:'+row.unp,state__in=['pending','running']).exists()
@@ -112,14 +138,56 @@ def run_one(target=None):
             if target: jobs=jobs.filter(pk=target)
             job=jobs.order_by('priority','created_at','pk').first()
             if not job: return False
-            job.state='running';job.current_unp=job.unp if job.kind=='unp' else '';job.save()
+            job.state='running';job.current_unp=job.unp;job.save()
         client=Client(lease=token)
-        if job.kind=='unp':
-            company=enrich(client,job.unp)
+        if job.kind in ('snapshot', 'snap_now'):
+            if job.kind == 'snapshot' and not settings.EGR_LIVE_SNAPSHOTS:
+                raise EndpointUnavailable('Загрузка снимков по сети отключена. Доступен импорт файла.')
+            rows = client.get('getRegNumByState', 1)
+            with transaction.atomic():
+                snapshot = apply_snapshot(rows, token)
+                job.active_snapshot = snapshot
+                job.state = 'done'
+                job.retry_at = None
+                job.message = f'Снимок принят: добавлено {snapshot.added_count}, выбыло {snapshot.removed_count}.'
+                if not ActiveSnapshot.objects.exclude(pk=snapshot.pk).exists():
+                    job.message = 'Первый снимок сохранён. Новые регистрации появятся после сравнения со следующим снимком.'
+                job.save()
+        elif job.kind in ('unp', 'profile', 'egr_add', 'egr_remove'):
+            known_inactive = False
+            if job.kind == 'egr_add':
+                previous = Company.objects.filter(country='BY', unp=job.unp).first()
+                if previous:
+                    previous_state = (previous.source_data.get('base', {}).get('nsi00219') or {}).get('nksost')
+                    known_inactive = str(previous_state) not in ('1', 'None')
+                if known_inactive and not job.classification:
+                    with transaction.atomic():
+                        assert_current(token, lock=True)
+                        job.classification = 'reactivated_or_status_changed'
+                        job.save(update_fields=['classification'])
+                known_inactive = job.classification == 'reactivated_or_status_changed'
+            if job.kind == 'egr_remove':
+                company = enrich(client, job.unp, base_only=True)
+            elif job.kind == 'profile':
+                company = enrich(client, job.unp, include_history=True)
+            else:
+                company = enrich(client, job.unp)
             with transaction.atomic():
                 assert_current(token,lock=True)
                 job.company=company;job.state='done';job.current_unp='';job.retry_at=None
                 job.message='Карточка добавлена/обновлена в CRM' if company.admitted_at else 'Сведения получены, но подходящих контактов нет. В рабочую CRM не включён.'
+                if job.active_snapshot_id:
+                    job.classification = classify(job, company, known_inactive=known_inactive)
+                    job.message = {
+                        'not_seen': 'УНП выбыл из снимка. Текущий статус проверен в ЕГР.',
+                        'new_registration': 'Возможная новая регистрация по дате ЕГР.',
+                        'existing_first_seen': 'Ранее зарегистрированный субъект обнаружен в снимке.',
+                        'reactivated_or_status_changed': 'Обнаружен субъект с ранее сохранённым неактивным статусом.',
+                        'unknown_pending_review': 'Дата регистрации или состояние требуют проверки.',
+                    }[job.classification]
+                if any(value['state'] in ('error', 'endpoint_unavailable', 'ambiguous')
+                       for value in company.source_data.get('section_checks', {}).values()):
+                    job.message += ' Некоторые разделы требуют проверки. Откройте карточку, чтобы посмотреть детали.'
                 job.save();JobAttempt.objects.create(job=job,unp=job.unp,state='done',elapsed_seconds=time.monotonic()-started)
         else:
             day=job.day
@@ -131,7 +199,7 @@ def run_one(target=None):
                     job.current_unp=item.unp;job.message=f'Получение сведений по УНП {item.unp}';job.save()
                 try:
                     enrich(client,item.unp)
-                except SourceCancelled: raise
+                except (SourceCancelled, SourcePaused): raise
                 except (SourceError,ValueError) as exc:
                     with transaction.atomic():
                         if is_current(token,lock=True,allow_paused=True):
@@ -147,15 +215,18 @@ def run_one(target=None):
                     JobAttempt.objects.create(job=job,unp=item.unp,state='done',elapsed_seconds=time.monotonic()-started)
                 _finish_day(job)
         return True
-    except SourceCancelled:
-        if job: CollectionJob.objects.filter(pk=job.pk,state='running').update(state='pending',current_unp='')
+    except (SourceCancelled, SourcePaused) as exc:
+        if job and is_current(token, allow_paused=True):
+            CollectionJob.objects.filter(pk=job.pk,state='running').update(
+                state='pending',current_unp='',message=str(exc),
+            )
         return False
     except (SourceError,ValueError) as exc:
         if job:
             with transaction.atomic():
                 if is_current(token,lock=True,allow_paused=True):
                     job.attempts+=1;job.state='error';job.message=str(exc)
-                    job.retry_at=timezone.now()+timedelta(seconds=30*2**(job.attempts-1)) if job.attempts<MAX_ATTEMPTS else None
+                    job.retry_at=timezone.now()+timedelta(seconds=30*2**(job.attempts-1)) if job.attempts<MAX_ATTEMPTS and not isinstance(exc, (EndpointUnavailable, InvalidResponse)) else None
                     job.save();JobAttempt.objects.create(job=job,unp=job.current_unp,state='error',message=str(exc))
                     if job.day: job.day.state='error';job.day.error=str(exc);job.day.save()
         return True

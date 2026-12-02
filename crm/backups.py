@@ -10,7 +10,7 @@ from django.utils import timezone
 
 FORMAT=1
 # Explicit topological order, independent of model declaration order.
-MODELS=['CRMStatus','Company','Contact','Audit','ImportDay','Candidate','Receipt','CollectorSettings','Activity','CollectionReset','Task','Interaction','ContactCheck','SourceSnapshot','SavedSelection','CollectionJob','CollectionRun','RunDay','RunCompany','JobAttempt','WebsiteSearch','WorkPreference','WorkDay','CompanyReview']
+MODELS=['CRMStatus','Company','Contact','Audit','ImportDay','Candidate','Receipt','CollectorSettings','Activity','CollectionReset','Task','Interaction','ContactCheck','SourceSnapshot','SavedSelection','ActiveSnapshot','CollectionJob','CollectionRun','RunDay','RunCompany','JobAttempt','WebsiteSearch','WorkPreference','WorkDay','CompanyReview']
 LIMIT=500*1024*1024
 
 def create_archive(reason='manual'):
@@ -97,7 +97,9 @@ def restore_archive(upload,actor,replace=False):
             if model._meta.model_name=='websitesearch' and fields.get('state') in ('pending','running'):
                 fields.update(state='not_checked',evidence='Незавершённый поиск перенесён из копии; требуется новая ручная команда с подтверждением расходов.')
             if model._meta.model_name in ('collectionjob','candidate','importday','collectionrun') and fields.get('state') in ('pending','running'):
-                fields['state']='cancelled'
+                # SourceControl is paused below. Preserve already accepted snapshot work for resumption.
+                resume_snapshot = model._meta.model_name == 'collectionjob' and fields.get('kind') in ('egr_add', 'egr_remove')
+                fields['state'] = 'pending' if resume_snapshot else 'cancelled'
                 if model._meta.model_name=='collectionrun': fields['finished_at']=timezone.now().isoformat()
         list(serializers.deserialize('json',json.dumps(records)))
         with connection.constraint_checks_disabled():

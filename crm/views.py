@@ -58,6 +58,12 @@ def company_query(request):
         codes=Q()
         for code in data['exclude_oked']: codes |= Q(code__startswith=code)
         rows=rows.exclude(pk__in=Activity.objects.filter(codes,current=True).values('company_id'))
+    if request.GET.get('observation', '').isdigit():
+        from .models import CollectionJob
+        observed = CollectionJob.objects.filter(
+            active_snapshot_id=request.GET['observation'], classification='new_registration', state='done',
+        )
+        rows = rows.filter(pk__in=observed.values('company_id'))
     if request.GET.get('day'):
         try: day_id=int(request.GET['day'])
         except ValueError: return rows.none()
@@ -93,21 +99,93 @@ def companies_export(request):
     return export_rows(request,company_query(request))
 
 @owner_only
+def search_egr(request):
+    import re
+    from .egr import Client, SourceError
+    from .leases import acquire, release
+
+    name = request.GET.get('name', '').strip()
+    results, error = {}, ''
+    if name and len(name) <= 150:
+        lease = acquire()
+        if not lease:
+            error = 'Источник занят или приостановлен. Повторите после освобождения.'
+        else:
+            try:
+                for record in Client(lease=lease).get('getShortInfoByRegName', name):
+                    unp = str(record.get('ngrn', ''))
+                    if not re.fullmatch(r'[0-9]{9}', unp):
+                        continue
+                    label = record.get('vnaim') or record.get('vfn') or record.get('vfio') or record.get('vn')
+                    if isinstance(label, str):
+                        results.setdefault(unp, set()).add(label)
+            except SourceError as exc:
+                error = str(exc)
+            finally:
+                release(lease)
+    else:
+        error = 'Введите название или его часть длиной до 150 символов.'
+    return render(request, 'crm/egr_search.html', {
+        'name': name, 'error': error,
+        'results': [(unp, ' / '.join(sorted(labels))) for unp, labels in list(results.items())[:100]],
+        'truncated': len(results) > 100,
+    })
+
+
+@owner_only
 def imports(request):
     from datetime import timedelta
+    import json
+    from django.conf import settings
     from django.contrib import messages
     from .forms import LookupForm, PeriodForm, ScheduleForm
-    from .models import CollectionJob, CollectorSettings, SourceControl
-    from .jobs import enqueue_lookup, enqueue_day,enqueue_period
+    from .models import ActiveSnapshot, CollectionJob, CollectorSettings, SourceControl
+    from .jobs import enqueue_lookup, enqueue_day, enqueue_period, enqueue_snapshot
     config,_ = CollectorSettings.objects.get_or_create(pk=1)
     source,_ = SourceControl.objects.get_or_create(pk=1)
     yesterday = timezone.localdate()-timedelta(days=1)
-    lookup = LookupForm()
+    lookup = LookupForm(initial={'unp': request.GET.get('unp', '')})
     period = PeriodForm(initial={'start':yesterday,'end':yesterday})
     schedule = ScheduleForm(instance=config)
     if request.method == 'POST':
         action = request.POST.get('action')
-        if action == 'lookup':
+        if action == 'snapshot_file':
+            from .egr import SourceError
+            from .leases import acquire, release
+            from .state_snapshots import MAX_BYTES, apply_snapshot
+
+            upload = request.FILES.get('snapshot')
+            try:
+                if not upload or upload.size > MAX_BYTES:
+                    raise SourceError('Выберите JSON-файл снимка размером до 20 МБ.')
+                observed_at = request.POST.get('observed_at')
+                if observed_at:
+                    from django.forms import DateTimeField
+                    from django.core.exceptions import ValidationError
+                    try:
+                        observed_at = DateTimeField().clean(observed_at)
+                    except ValidationError as exc:
+                        raise SourceError('Укажите корректные дату и время снимка.') from exc
+                    if observed_at > timezone.now():
+                        raise SourceError('Время снимка не может быть в будущем.')
+                records = json.load(upload)
+                lease = acquire()
+                if not lease:
+                    raise SourceError('Источник занят или на паузе. Повторите после освобождения.')
+                try:
+                    snapshot = apply_snapshot(records, lease, observed_at)
+                finally:
+                    release(lease)
+                messages.success(request, f'Снимок принят. Добавлено УНП: {snapshot.added_count}, выбыло: {snapshot.removed_count}.')
+                return redirect('/imports/?tab=progress')
+            except (SourceError, ValueError, UnicodeError) as exc:
+                messages.error(request, f'Снимок отклонён: {exc}')
+        elif action == 'snapshot_fetch':
+            job = enqueue_snapshot(timezone.localdate(), manual=True)
+            return redirect(f'/jobs/{job.pk}/')
+        elif action in ('period', 'initialize') and not settings.EGR_LEGACY_PERIOD:
+            messages.error(request, 'Сбор за период отключён. Импортируйте снимок действующих субъектов.')
+        elif action == 'lookup':
             lookup = LookupForm(request.POST)
             if lookup.is_valid():
                 job = enqueue_lookup(lookup.cleaned_data['unp'])
@@ -139,6 +217,9 @@ def imports(request):
                 return redirect('/imports/?tab=progress')
             messages.error(request,'Расписание не сохранено. '+' '.join(str(error) for errors in schedule.errors.values() for error in errors))
         elif action in ('pause','resume'):
+            if action == 'resume' and source.retry_after and source.retry_after > timezone.now():
+                messages.error(request, 'Подождите до указанного ЕГР времени перед возобновлением.')
+                return redirect('/imports/?tab=progress')
             source.paused = action == 'pause'
             if action == 'resume': source.reason = ''
             else: source.reason = 'Пауза включена пользователем'
@@ -147,21 +228,30 @@ def imports(request):
             return redirect('/imports/?tab=progress')
         elif action == 'retry':
             job = get_object_or_404(CollectionJob,pk=request.POST.get('job'))
-            if job.state == 'error' or (job.day and job.day.state=='partial'):
+            if job.period_unavailable:
+                messages.error(request, 'Сбор по датам отключён. В разделе «Новый сбор / УНП» можно импортировать снимок или проверить УНП.')
+                return redirect('/imports/?tab=progress')
+            if job.can_retry:
                 if job.day: enqueue_day(job.day.day)
-                else: enqueue_lookup(job.unp)
+                elif job.kind == 'unp': enqueue_lookup(job.unp)
+                else:
+                    job.state, job.message, job.attempts, job.retry_at = 'pending', '', 0, None
+                    job.save(update_fields=['state','message','attempts','retry_at','updated_at'])
                 messages.success(request,'Задание поставлено на повтор. Если источник на паузе, сначала устраните причину и возобновите его.')
             return redirect('/imports/?tab=progress')
     online = config.heartbeat and timezone.now()-config.heartbeat < timedelta(minutes=15)
     from .progress import collection_progress
     tab=request.GET.get('tab','start')
     if request.method=='POST' and request.POST.get('action')=='schedule': tab='schedule'
-    return render(request,'crm/imports.html',{'tab':tab,'progress':collection_progress(),'jobs':CollectionJob.objects.select_related('company','day').order_by('-updated_at')[:50],'lookup':lookup,'period':period,'schedule':schedule,'source':source,'reset_paused':source.reason.startswith('Сбор сброшен'),'online':online,'heartbeat':config.heartbeat})
+    snapshot = ActiveSnapshot.objects.defer('members').order_by('-observed_at', '-pk').first()
+    return render(request,'crm/imports.html',{'snapshot':snapshot,
+        'snapshot_overdue': snapshot and timezone.localdate(snapshot.observed_at) < yesterday,
+        'live_snapshots':settings.EGR_LIVE_SNAPSHOTS,'legacy_period':settings.EGR_LEGACY_PERIOD,'tab':tab,'progress':collection_progress(),'jobs':CollectionJob.objects.select_related('company','day').order_by('-updated_at')[:50],'lookup':lookup,'period':period,'schedule':schedule,'source':source,'reset_paused':source.reason.startswith('Сбор сброшен'),'online':online,'heartbeat':config.heartbeat})
 
 @allowed
 def job_status(request,pk):
     from .models import CollectionJob
-    return render(request,'crm/job.html',{'job':get_object_or_404(CollectionJob.objects.prefetch_related('history'),pk=pk)})
+    return render(request,'crm/job.html',{'job':get_object_or_404(CollectionJob.objects.select_related('day', 'company').prefetch_related('history'),pk=pk)})
 
 @allowed
 def day_export(request,pk):

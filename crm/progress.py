@@ -44,7 +44,7 @@ def _collection_progress():
     elif result['error_jobs']:
         result['status'] = 'Сбор остановлен на ошибках. Проверьте задания и повторите после устранения причины.'
     else:
-        result['status'] = 'Сборщик запущен и ожидает задания. Выберите период в разделе загрузки — активного сбора сейчас нет.'
+        result['status'] = 'Сборщик запущен и ожидает задания. Импортируйте снимок или запросите сведения о компании в разделе сбора.'
     from .models import JobAttempt
     from statistics import median
     samples=list(JobAttempt.objects.filter(state='done',elapsed_seconds__gt=0,created_at__gte=timezone.now()-timedelta(minutes=30)).order_by('-created_at').values_list('elapsed_seconds',flat=True)[:30])
@@ -54,6 +54,9 @@ def _collection_progress():
         seconds=median(samples)+1
         rate=round(3600/seconds)
         waiting=Candidate.objects.filter(state__in=['pending','error'],attempts__lt=3).count()
+        waiting += CollectionJob.objects.exclude(kind='day').filter(
+            Q(state='pending') | Q(state='error', retry_at__isnull=False),
+        ).count()
         if ImportDay.objects.filter(discovered=False).exclude(state='cancelled').exists():
             result['speed_text']=f'Ориентировочная скорость: {rate} компаний/час. Общее оставшееся время неизвестно: списки части дней ещё не получены.'
         else:

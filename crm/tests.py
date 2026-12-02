@@ -30,6 +30,7 @@ class WorkflowTests(TestCase):
         for kind,phone,email,expected in [(1,'','a@b.by',True),(2,'','a@b.by',False),(2,'123','',True),(1,'','',False)]:
             Company.objects.all().delete()
             self.assertEqual(bool(enrich(Fake(kind,phone,email),'123').admitted_at),expected)
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_history_and_manual_work_survive(self):
         row = enrich(Fake(),'123')
         row.status,row.notes,row.do_not_contact = 'Клиент','Ручная заметка',True
@@ -70,6 +71,7 @@ class WorkflowTests(TestCase):
         self.assertEqual(row.audit.count(),2) # Shared status transition and separate card edits.
         self.assertEqual(self.client.get('/').status_code,200)
         self.assertEqual(self.client.get('/imports/').status_code,200)
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_worker_initializes_calendar_days(self):
         with patch('crm.jobs.discover',side_effect=SourceError('offline')):
             call_command('collect_egr',initialize=True,limit=1)
@@ -120,6 +122,7 @@ class QueueAndUITests(TestCase):
             self.assertFalse(network.called)
         self.client.post('/imports/',{'action':'lookup','unp':'bad'})
         self.assertEqual(CollectionJob.objects.count(),1)
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_period_and_export(self):
         from .models import CollectionJob
         from datetime import timedelta
@@ -132,6 +135,7 @@ class QueueAndUITests(TestCase):
         self.assertEqual(response.status_code,200)
         self.assertIn("'193787017",response_body(response).decode('utf-8-sig'))
         self.assertContains(self.client.get('/imports/?tab=progress'),'Готовые компании CSV')
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_future_and_reversed_period_rejected(self):
         from .models import CollectionJob
         for start,end in [('2099-01-01','2099-01-02'),('2026-01-02','2026-01-01')]:
@@ -179,6 +183,7 @@ class QueueAndUITests(TestCase):
         refreshed=enqueue_day(day,refresh=True)
         self.assertEqual(refreshed.state,'pending')
         refreshed.day.refresh_from_db();self.assertFalse(refreshed.day.discovered)
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_schedule_uses_minsk_and_is_idempotent(self):
         from datetime import datetime, timezone as utc
         from .models import CollectorSettings,CollectionJob
@@ -322,8 +327,9 @@ class ActivitiesAndProgressTests(TestCase):
             def get(self,method,*args):
                 if method=='getVEDByRegNum': raise SourceError('503')
                 return super().get(method,*args)
-        with self.assertRaises(SourceError): enrich(Failed(),'123')
+        enrich(Failed(),'123')
         row.refresh_from_db()
+        self.assertEqual(row.source_data['section_checks']['activities']['state'], 'error')
         self.assertEqual(row.activities.filter(current=True).get().code,'62010')
         self.assertTrue(row.contacts.get().current)
 
@@ -419,6 +425,7 @@ class CollectionStartFeedbackTests(TestCase):
         self.client.force_login(self.user)
 
     @patch('django.utils.timezone.localdate',return_value=date(2026,11,5))
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_today_rejected_with_top_level_error_and_no_false_queue(self,today):
         from .models import CollectionJob
         response=self.client.post('/imports/',{'action':'period','start':'2026-11-03','end':'2026-11-05'})
@@ -431,6 +438,7 @@ class CollectionStartFeedbackTests(TestCase):
         self.assertFalse(ImportDay.objects.exists())
 
     @patch('django.utils.timezone.localdate',return_value=date(2026,11,5))
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_completed_period_accepted_and_calendar_has_iso_values(self,today):
         from .models import CollectionJob
         initial=self.client.get('/imports/').content.decode()
@@ -517,6 +525,7 @@ class ResetCollectionTests(TestCase):
         self.assertEqual(Company.objects.count(),1)
         self.assertEqual(job.day.candidates.filter(state='done').count(),0)
 
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_explicit_new_period_requeues_only_cancelled_work(self):
         from .jobs import enqueue_day,run_one
         from .collection_control import reset_collection

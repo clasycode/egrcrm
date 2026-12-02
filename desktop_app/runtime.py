@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from config import APP_VERSION
 from .storage import data_identity
 
 URL='http://127.0.0.1:8000'
@@ -21,6 +22,11 @@ def running_status(directory):
             data=json.loads(response.read(8192))
         return data if data.get('application')=='egrcrm' and data.get('data_id')==data_identity(directory) else None
     except (OSError,ValueError):return None
+
+
+def matches_installation(status, root):
+    return bool(status and status.get('version') == APP_VERSION
+                and status.get('installation_id') == data_identity(root))
 
 
 def port_in_use():
@@ -142,7 +148,7 @@ class LocalProcesses:
                 if self.job:self.job.assign(process)
             for _ in range(100):
                 if any(p.poll() is not None for p in self.children.values()):raise RuntimeError('Не удалось запустить CRM или сборщик. Откройте журналы в окне программы.')
-                if running_status(self.directory):return
+                if matches_installation(running_status(self.directory), self.root):return
                 time.sleep(.3)
             raise RuntimeError('CRM не ответила при запуске. Откройте журналы и повторите запуск.')
         except Exception:self.stop();raise

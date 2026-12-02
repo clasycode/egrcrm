@@ -10,7 +10,7 @@ def reset_collection(actor):
         config=CollectorSettings.objects.select_for_update().get(pk=1)
         source.generation+=1
         source.paused=True
-        source.reason='Сбор сброшен пользователем. Выберите новый период и возобновите источник.'
+        source.reason='Сбор сброшен пользователем. Возобновите источник, когда будете готовы снова принимать задания.'
         # Keep the old lease until its in-flight HTTP call exits or expires.
         source.save(update_fields=['generation','paused','reason'])
         config.enabled=False

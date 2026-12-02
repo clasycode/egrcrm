@@ -1,4 +1,4 @@
-# EGR CRM 3.7.1 — RudyCortex
+# EGR CRM 3.7.3 — RudyCortex
 
 Закрытая CRM для поиска и ручной работы с организациями/ИП Беларуси. Django 5.2, SQLite для Windows, PostgreSQL для сервера, отдельный фоновый worker. Первичные данные ЕГР не требуют ИИ. Сервис не звонит и не рассылает сообщения.
 
@@ -45,6 +45,10 @@
 - Роли владельца/менеджера, ограничение попыток входа, диагностика и номер версии. Старые staff-аккаунты без профиля сохраняют права владельца для совместимости; новые менеджеры не получают staff.
 - Ручной поиск сайтов через Brave Search в фоне с подтверждением возможных расходов. Без ключа — «Не настроено». Автоматического подтверждения принадлежности сайта нет.
 
+## Снимки ЕГР
+
+В разделе «Сбор данных» доступны поиск по названию и УНП и импорт снимка действующих субъектов. Первый принятый снимок создаёт точку отсчёта для последующих сравнений. [Обновление Windows, настройки снимков и проверка базы](docs/EGR-SNAPSHOTS.md).
+
 ## Разработка
 
 Python 3.12+:
@@ -65,7 +69,7 @@ export DEBUG=1
 .venv/bin/python manage.py test
 .venv/bin/python manage.py check
 .venv/bin/python manage.py collect_egr --unp 193787017 --limit 1
-.venv/bin/python manage.py collect_egr --day 2026-11-03 --limit 10
+.venv/bin/python manage.py import_egr_snapshot active.json
 .venv/bin/python manage.py backup_crm
 .venv/bin/python manage.py restore_crm /path/to/archive.zip --owner owner --replace
 ```

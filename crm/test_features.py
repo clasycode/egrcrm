@@ -204,6 +204,7 @@ class ReliableCollectorTests(TestCase):
         schedule_due(now)
         row.refresh_from_db();self.assertEqual(row.contact_retry_stage,2);self.assertIsNone(row.next_contact_check)
 
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_catchup_includes_all_missed_days(self):
         from datetime import datetime,timezone as utc
         CollectorSettings.objects.create(pk=1,enabled=True,run_at='09:00',lookback=7,last_scheduled=date(2026,10,1))
@@ -358,6 +359,7 @@ class AdditionalTransferTests(TestCase):
 
 
 class ScheduleDepthTests(TestCase):
+    @override_settings(EGR_LEGACY_PERIOD=True)
     def test_configured_ten_day_lookback_rechecks_eighth_day(self):
         now=timezone.localtime()
         day=now.date()-timedelta(days=8)

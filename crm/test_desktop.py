@@ -56,7 +56,7 @@ class DesktopAccountTests(TestCase):
     @override_settings(SECURE_SSL_REDIRECT=False,ALLOWED_HOSTS=['testserver'])
     def test_health_has_no_company_data_and_csrf_still_required(self):
         result=self.client.get('/local/status/');self.assertEqual(result.status_code,200)
-        self.assertEqual(set(result.json()),{'application','data_id','version'})
+        self.assertEqual(set(result.json()),{'application','data_id','version','installation_id'})
         self.assertEqual(self.client.get('/local/status/',REMOTE_ADDR='8.8.8.8').status_code,404)
         client=Client(enforce_csrf_checks=True)
         self.assertEqual(client.post('/login/',{'username':'owner','password':'unknown'}).status_code,403)
@@ -142,3 +142,30 @@ class SQLiteHandleTests(TestCase):
                 with self.assertRaisesMessage(sqlite3.OperationalError,'Simulated backup failure'):sqlite_copy(source,target)
             self.assertEqual(source.read_bytes(),original);self.assertFalse(target.exists())
             self.assertEqual(list(Path(directory).glob('.copy-*')),[])
+
+
+class DesktopInstallationTests(TestCase):
+    def test_existing_process_from_another_installation_is_not_reused(self):
+        from types import SimpleNamespace
+        from config import APP_VERSION
+        from desktop_app.gui import Application
+
+        root = Path('/new-program')
+        status = {'version': APP_VERSION, 'installation_id': data_identity('/old-program')}
+        outputs = []
+        launcher = SimpleNamespace(root=root, directory=Path('/data'),
+                                   emit=lambda kind, value: outputs.append((kind, value)))
+        with patch('desktop_app.gui.running_status', return_value=status):
+            Application.start(launcher)
+        self.assertEqual(outputs[0][0], 'error')
+        self.assertIn('Остановить и закрыть', outputs[0][1])
+        for old_status in ({'version': '3.7.1'}, {'version': '3.7.1', 'installation_id': data_identity(root)}):
+            outputs.clear()
+            with patch('desktop_app.gui.running_status', return_value=old_status):
+                Application.start(launcher)
+            self.assertEqual(outputs[0][0], 'error')
+        outputs.clear()
+        status['installation_id'] = data_identity(root)
+        with patch('desktop_app.gui.running_status', return_value=status):
+            Application.start(launcher)
+        self.assertEqual(outputs, [('existing', None)])

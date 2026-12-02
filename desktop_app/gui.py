@@ -8,8 +8,9 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog
 import uuid
 import webbrowser
+from config import APP_VERSION
 from .storage import default_data_dir, prepare_storage, backup_database
-from .runtime import (URL, InstanceLock, running_status, port_in_use, dependency_runtime,
+from .runtime import (URL, InstanceLock, running_status, matches_installation, port_in_use, dependency_runtime,
                       local_environment, run_logged, account_command, LocalProcesses)
 
 
@@ -18,7 +19,7 @@ class Application:
         self.root=Path(__file__).resolve().parent.parent
         self.directory=default_data_dir();self.directory.mkdir(parents=True,exist_ok=True)
         self.events=queue.Queue();self.cancel=threading.Event();self.processes=None;self.lock=None;self.ready=False;self.closing=False
-        self.window=tk.Tk();self.window.title('RudyCortex — CRM');self.window.geometry('650x430');self.window.minsize(600,410)
+        self.window=tk.Tk();self.window.title(f'RudyCortex — CRM {APP_VERSION}');self.window.geometry('650x430');self.window.minsize(600,410)
         self.window.configure(bg='#f5f2eb')
         tk.Label(self.window,text='RudyCortex',font=('Segoe UI',25),bg='#f5f2eb',fg='#282820').pack(anchor='w',padx=28,pady=(24,8))
         self.status=tk.StringVar(value='Подготавливаю запуск…')
@@ -39,7 +40,17 @@ class Application:
     def emit(self,kind,value):self.events.put((kind,value))
     def start(self):
         try:
-            if running_status(self.directory):self.emit('existing',None);return
+            active = running_status(self.directory)
+            if active:
+                if matches_installation(active, self.root):
+                    self.emit('existing', None)
+                    return
+                version = active.get('version') or 'неизвестная версия'
+                raise RuntimeError(
+                    f'На порту 8000 работает прежний запуск CRM ({version}). '
+                    'В прежнем окне нажмите «Остановить и закрыть», дождитесь его закрытия '
+                    'и снова запустите «Запустить CRM.bat» из новой папки.'
+                )
             self.lock=InstanceLock(self.directory/'.desktop.lock');self.lock.acquire()
             if port_in_use():raise RuntimeError('Порт 8000 занят. Закройте прежний запуск CRM и повторите запуск.')
             state=prepare_storage(self.root,self.directory)

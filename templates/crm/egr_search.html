@@ -1,0 +1,22 @@
+{% extends 'crm/base.html' %}
+{% block content %}
+<h1>Поиск в ЕГР по названию</h1>
+<form method="get">
+  <label for="egr-name">Название или часть названия</label>
+  <input id="egr-name" name="name" value="{{ name }}" maxlength="150" required>
+  <button>Найти</button>
+</form>
+{% if error %}<p class="warning">{{ error }}</p>
+{% elif results %}
+<p>Результаты ЕГР могут быть неполными.{% if truncated %} Показаны первые 100 УНП.{% endif %}</p>
+<ul>
+{% for unp, label in results %}
+  <li><form method="post" action="/imports/">
+    {% csrf_token %}<input type="hidden" name="unp" value="{{ unp }}">
+    <span>{{ label }} · {{ unp }}</span> <button name="action" value="lookup">Получить сведения</button>
+  </form></li>
+{% endfor %}
+</ul>
+{% else %}<p>По этому запросу ЕГР не предоставил результатов.</p>{% endif %}
+<p><a href="/imports/">Вернуться к сбору данных</a></p>
+{% endblock %}

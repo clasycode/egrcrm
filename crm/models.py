@@ -7,7 +7,7 @@ class Company(models.Model):
     country = models.CharField(max_length=2, default='BY')
     unp = models.CharField(max_length=32)
     name = models.CharField(max_length=500, blank=True)
-    kind = models.PositiveSmallIntegerField(choices=[(1,'Юридическое лицо'),(2,'ИП')])
+    kind = models.PositiveSmallIntegerField(choices=[(0,'Неизвестно'),(1,'Юридическое лицо'),(2,'ИП')])
     registered_on = models.DateField(null=True)
     admitted_at = models.DateTimeField(null=True, blank=True)
     viewed_at = models.DateTimeField(null=True, blank=True)
@@ -42,7 +42,8 @@ class Company(models.Model):
     @property
     def current_address(self):
         from .company_data import address_text
-        records = self.source_data.get('current_addresses',[])
+        from .importer import current_records
+        records = current_records(self.source_data.get('current_addresses',[]))
         return '; '.join(dict.fromkeys(text for record in records if isinstance(record,dict) and (text := address_text(record))))
     @property
     def current_activities(self):
@@ -55,7 +56,7 @@ class Contact(models.Model):
     telegram_state = models.CharField(max_length=10,choices=MESSENGER_STATES,default='unknown')
     viber_state = models.CharField(max_length=10,choices=MESSENGER_STATES,default='unknown')
     company = models.ForeignKey(Company,on_delete=models.CASCADE,related_name='contacts')
-    kind = models.CharField(max_length=10,choices=[('phone','Телефон'),('email','Email'),('site','Сайт')])
+    kind = models.CharField(max_length=10,choices=[('phone','Телефон'),('email','Email'),('site','Сайт'),('fax','Факс')])
     raw = models.TextField()
     normalized = models.CharField(max_length=300,blank=True,db_index=True)
     original_line = models.TextField(blank=True)
@@ -107,8 +108,21 @@ class SourceControl(models.Model):
     paused = models.BooleanField(default=False)
     reason = models.TextField(blank=True)
     locked_until = models.DateTimeField(null=True)
+    next_request_at = models.DateTimeField(null=True, blank=True)
+    retry_after = models.DateTimeField(null=True, blank=True)
     lease_owner = models.CharField(max_length=64, blank=True)
     generation = models.PositiveIntegerField(default=0)
+
+class ActiveSnapshot(models.Model):
+    """Accepted getRegNumByState/1 observations, in canonical UNP order."""
+    observed_at = models.DateTimeField(db_index=True)
+    members = models.TextField()
+    row_count = models.PositiveIntegerField()
+    unique_count = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    added_count = models.PositiveIntegerField(default=0)
+    removed_count = models.PositiveIntegerField(default=0)
+
 
 class CollectionJob(models.Model):
     key = models.CharField(max_length=80, unique=True)
@@ -116,6 +130,8 @@ class CollectionJob(models.Model):
     retry_at = models.DateTimeField(null=True,blank=True,db_index=True)
     priority = models.PositiveSmallIntegerField(default=10)
     kind = models.CharField(max_length=10)
+    active_snapshot = models.ForeignKey(ActiveSnapshot, null=True, blank=True, on_delete=models.PROTECT)
+    classification = models.CharField(max_length=40, blank=True)
     current_unp = models.CharField(max_length=32, blank=True)
     unp = models.CharField(max_length=32, blank=True)
     day = models.ForeignKey(ImportDay, null=True, blank=True, on_delete=models.CASCADE)
@@ -124,6 +140,19 @@ class CollectionJob(models.Model):
     company = models.ForeignKey(Company, null=True, blank=True, on_delete=models.SET_NULL)
     updated_at = models.DateTimeField(auto_now=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def period_unavailable(self):
+        return bool(self.day_id and not self.day.discovered and not settings.EGR_LEGACY_PERIOD)
+
+    @property
+    def can_retry(self):
+        return not self.period_unavailable and (
+            self.state == 'error'
+            or (self.active_snapshot_id and self.state == 'cancelled')
+            or (self.day_id and self.day.state == 'partial')
+        )
+
 
 class CollectorSettings(models.Model):
     enabled = models.BooleanField(default=False)

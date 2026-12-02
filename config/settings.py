@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
-APP_VERSION = '3.7.1'
+from . import APP_VERSION
 LOCAL_MODE = os.environ.get('CRM_LOCAL_MODE') == '1'
 DATA_DIR = Path(os.environ.get('CRM_DATA_DIR',str(BASE_DIR))).resolve()
 BACKUP_DIR = DATA_DIR/'backups'
@@ -57,3 +57,16 @@ if LOCAL_MODE:
     SESSION_COOKIE_NAME = 'egrcrm_local_sessionid'
     CSRF_COOKIE_NAME = 'egrcrm_local_csrftoken'
     SECURE_PROXY_SSL_HEADER = None
+
+# Live snapshots require an explicit operator opt-in, independent of legacy scheduling.
+EGR_LIVE_SNAPSHOTS = os.environ.get('EGR_LIVE_SNAPSHOTS') == '1'
+EGR_LEGACY_PERIOD = os.environ.get('EGR_LEGACY_PERIOD') == '1'
+EGR_SNAPSHOT_MAX_CHANGE = float(os.environ.get('EGR_SNAPSHOT_MAX_CHANGE', '0.10'))
+if not 0 < EGR_SNAPSHOT_MAX_CHANGE <= 1:
+    raise ValueError('EGR_SNAPSHOT_MAX_CHANGE must be in (0, 1]')
+EGR_SNAPSHOT_MIN_UNIQUE = int(os.environ.get('EGR_SNAPSHOT_MIN_UNIQUE', '100000'))
+if EGR_SNAPSHOT_MIN_UNIQUE < 1:
+    raise ValueError('EGR_SNAPSHOT_MIN_UNIQUE must be positive')
+EGR_SNAPSHOT_MAX_JOBS = int(os.environ.get('EGR_SNAPSHOT_MAX_JOBS', '3000'))
+if EGR_SNAPSHOT_MAX_JOBS < 1:
+    raise ValueError('EGR_SNAPSHOT_MAX_JOBS must be positive')
