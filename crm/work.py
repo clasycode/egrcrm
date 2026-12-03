@@ -230,7 +230,10 @@ def bulk(request):
 
 @allowed
 def runs(request):
-    return render(request,'crm/runs.html',{'runs':CollectionRun.objects.order_by('-pk')[:100]})
+    snapshots = CollectionJob.objects.filter(kind__in=('snapshot', 'snap_now')).order_by('-created_at', '-pk')[:100]
+    return render(request, 'crm/runs.html', {
+        'runs': CollectionRun.objects.order_by('-pk')[:100], 'snapshot_jobs': snapshots,
+    })
 
 @owner_only
 def backups(request):

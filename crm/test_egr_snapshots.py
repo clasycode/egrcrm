@@ -135,3 +135,17 @@ class ActiveSnapshotTests(TestCase):
         self.assertEqual(job.state, 'done')
         self.assertEqual(ActiveSnapshot.objects.count(), 1)
         self.assertFalse(CollectorSettings.objects.get().enabled)
+
+    @override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, EGR_LIVE_SNAPSHOTS=True)
+    def test_schedule_creates_visible_job_after_legacy_marker(self):
+        from datetime import date, time
+        from django.contrib.auth import get_user_model
+
+        self.client.force_login(get_user_model().objects.create_user('history-owner', is_staff=True))
+        CollectorSettings.objects.create(enabled=True, run_at=time(12, 42), last_scheduled=date(2026, 12, 3))
+        schedule_due(datetime(2026, 12, 3, 9, 41, tzinfo=utc.utc))
+        self.assertFalse(CollectionJob.objects.exists())
+        for minute in (42, 43):
+            schedule_due(datetime(2026, 12, 3, 9, minute, tzinfo=utc.utc))
+        self.assertEqual(CollectionJob.objects.get().key, 'active:2026-12-03')
+        self.assertContains(self.client.get('/runs/'), 'По расписанию')

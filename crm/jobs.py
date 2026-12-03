@@ -91,14 +91,21 @@ def schedule_due(now=None):
     with transaction.atomic():
         config,_=CollectorSettings.objects.get_or_create(pk=1)
         config=CollectorSettings.objects.select_for_update().get(pk=1)
-        if config.enabled and (settings.EGR_LEGACY_PERIOD or settings.EGR_LIVE_SNAPSHOTS) and config.last_scheduled!=now.date() and now.time().replace(tzinfo=None)>=config.run_at:
-            if settings.EGR_LIVE_SNAPSHOTS:
-                enqueue_snapshot(now.date())
-            else:
-                start=now.date()-timedelta(days=config.lookback)
-                if config.last_scheduled: start=min(start,config.last_scheduled)
-                enqueue_period(start,now.date()-timedelta(days=1),title='Автоматическое обновление '+now.strftime('%d.%m.%Y'),refresh_recent=config.lookback)
-            config.last_scheduled=now.date();config.save(update_fields=['last_scheduled'])
+        today = now.date()
+        due = config.enabled and now.time().replace(tzinfo=None) >= config.run_at
+        if due and settings.EGR_LIVE_SNAPSHOTS:
+            # The daily job key also covers days already marked by the old period scheduler.
+            enqueue_snapshot(today)
+            if config.last_scheduled != today:
+                config.last_scheduled = today
+                config.save(update_fields=['last_scheduled'])
+        elif due and settings.EGR_LEGACY_PERIOD and config.last_scheduled != today:
+            start = today - timedelta(days=config.lookback)
+            if config.last_scheduled:
+                start = min(start, config.last_scheduled)
+            enqueue_period(start, today - timedelta(days=1), title='Автоматическое обновление ' + now.strftime('%d.%m.%Y'), refresh_recent=config.lookback)
+            config.last_scheduled = today
+            config.save(update_fields=['last_scheduled'])
         for row in Company.objects.filter(admitted_at__isnull=True,next_contact_check__lte=now,contact_retry_stage__lt=2).order_by('next_contact_check')[:100]:
             existing=CollectionJob.objects.filter(key='unp:'+row.unp,state__in=['pending','running']).exists()
             if existing: continue

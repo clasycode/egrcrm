@@ -70,6 +70,7 @@ def console_python():
 def local_environment(directory,secret,stop_file):
     env=os.environ.copy()
     env.update(CRM_LOCAL_MODE='1',CRM_DATA_DIR=str(directory),DJANGO_SECRET_KEY=secret,DEBUG='0',POSTGRES_HOST='',TRUST_PROXY_HTTPS='0',PYTHONUNBUFFERED='1',PYTHONIOENCODING='utf-8',PYTHONDONTWRITEBYTECODE='1',CRM_LOCAL_STOP_FILE=str(stop_file))
+    env.setdefault('EGR_LIVE_SNAPSHOTS', '1')
     return env
 
 

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from django.conf import settings
 from django.db.models import Count, Q
 from django.utils import timezone
 from .models import Candidate, Company, ImportDay, CollectionJob, CollectorSettings, SourceControl
@@ -21,12 +22,15 @@ def _collection_progress():
              'message':job.message} for job in CollectionJob.objects.filter(state='running').select_related('day')]
     config=CollectorSettings.objects.filter(pk=1).first()
     source=SourceControl.objects.filter(pk=1).first()
+    current_jobs = CollectionJob.objects.all()
+    if not settings.EGR_LEGACY_PERIOD:
+        current_jobs = current_jobs.exclude(kind='day', day__discovered=False)
     result = {'candidates':Candidate.objects.values('unp').distinct().count(),
             'processed':Candidate.objects.filter(state='done').values('unp').distinct().count(),
             'crm':admitted.count(),'without_contacts':Company.objects.filter(admitted_at__isnull=True).count(),
             'days_done':ImportDay.objects.filter(state='done').count(),'days_total':ImportDay.objects.count(),
-            'pending_jobs':CollectionJob.objects.filter(state__in=['pending','running']).count(),
-            'error_jobs':CollectionJob.objects.filter(state='error').count(),
+            'pending_jobs':current_jobs.filter(state__in=['pending','running']).count(),
+            'error_jobs':current_jobs.filter(state='error').count(),
             'cancelled_jobs':CollectionJob.objects.filter(state='cancelled').count(),
             'online':bool(config and config.heartbeat and timezone.now()-config.heartbeat<timedelta(minutes=15)),
             'worker_error':config.last_error if config else '',

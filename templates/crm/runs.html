@@ -1,1 +1,9 @@
-{% extends 'crm/base.html' %}{% block content %}<h1>История запусков сбора</h1><table><tr><th>Запуск</th><th>Состояние</th><th>Результат</th><th>Выгрузка</th></tr>{% for run in runs %}<tr><td>{{ run.title }}<br>{{ run.created_at }} · {{ run.actor|default:'Расписание' }}</td><td>{{ run.get_state_display }}<br>{{ run.finished_at|default:'Выполняется' }}</td><td>Найдено {{ run.snapshot.found }}; обработано {{ run.snapshot.processed }}; в CRM {{ run.snapshot.ready }}; ошибок {{ run.snapshot.errors }}</td><td><a href="/companies/export/?run={{ run.pk }}">CSV</a> · <a href="/companies/export/?run={{ run.pk }}&format=xlsx">XLSX</a></td></tr>{% empty %}<tr><td>Поставьте период в очередь — здесь сохранится отдельный запуск.</td></tr>{% endfor %}</table>{% endblock %}
+{% extends 'crm/base.html' %}{% block content %}<h1>История запусков сбора</h1>
+<h2>Снимки ЕГР</h2>
+<table>
+<tr><th>Задание</th><th>Состояние</th><th>Результат</th></tr>
+{% for job in snapshot_jobs %}
+<tr><td><a href="/jobs/{{ job.pk }}/">{{ job.created_at|date:'d.m.Y H:i' }}</a> · {% if job.kind == 'snapshot' %}По расписанию{% else %}Вручную{% endif %}</td><td>{{ job.get_state_display }}</td><td>{{ job.message|default:'Ожидает сборщика' }}</td></tr>
+{% empty %}<tr><td colspan="3">Запросов снимков ещё не было.</td></tr>{% endfor %}
+</table>
+<h2>Сбор по датам</h2><table><tr><th>Запуск</th><th>Состояние</th><th>Результат</th><th>Выгрузка</th></tr>{% for run in runs %}<tr><td>{{ run.title }}<br>{{ run.created_at }} · {{ run.actor|default:'Расписание' }}</td><td>{{ run.get_state_display }}<br>{{ run.finished_at|default:'Выполняется' }}</td><td>Найдено {{ run.snapshot.found }}; обработано {{ run.snapshot.processed }}; в CRM {{ run.snapshot.ready }}; ошибок {{ run.snapshot.errors }}</td><td><a href="/companies/export/?run={{ run.pk }}">CSV</a> · <a href="/companies/export/?run={{ run.pk }}&format=xlsx">XLSX</a></td></tr>{% empty %}<tr><td>Запусков по датам нет.</td></tr>{% endfor %}</table>{% endblock %}
