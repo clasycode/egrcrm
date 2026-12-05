@@ -38,7 +38,6 @@ def workday(request):
 
 @allowed
 def outreach_board(request):
-    from django.core.paginator import Paginator
     from django.db.models import OuterRef, Prefetch, Q, Subquery
     from .models import Contact, Interaction, Task
 
@@ -60,28 +59,40 @@ def outreach_board(request):
     follow_up = companies.filter(status='Вернуться позже')
     due = follow_up.filter(follow_up_on__lte=today)
     stages = [
-        ('working', 'В работе', companies.filter(status='В работе', reply_state='')),
         ('waiting', 'Ждём ответа', companies.filter(status='В работе', reply_state='waiting')),
         ('answered', 'Ответили', companies.filter(status='В работе', reply_state='answered')),
         ('later', 'Вернуться позже', follow_up),
         ('negotiation', 'Переговоры', companies.filter(status='Переговоры')),
+        ('working', 'В работе', companies.filter(status='В работе', reply_state='')),
     ]
     if request.GET.get('due') == '1':
         stages = [('later', 'Сегодня и просрочено', due)]
+    partial = request.GET.get('column')
+    try:
+        limit = max(24, int(request.GET.get('limit', 24))) if partial else 24
+    except ValueError:
+        limit = 24
     columns = []
     for key, label, rows in stages:
+        if partial and key != partial:
+            continue
         order = ('follow_up_on', 'pk') if key == 'later' else ('-last_outreach', '-pk')
-        page = Paginator(rows.order_by(*order), 20).get_page(request.GET.get(key))
-        params = request.GET.copy()
-        links = {}
-        for direction, number in [('previous', page.number - 1), ('next', page.number + 1)]:
-            params[key] = number
-            links[f'{direction}_query'] = params.urlencode()
-        columns.append({'key': key, 'label': label, 'page': page, **links})
-    return render(request, 'crm/outreach_board.html', {
+        columns.append({
+            'key': key, 'label': label, 'cards': rows.order_by(*order)[:limit],
+            'count': rows.count(), 'limit': limit,
+        })
+    context = {
         'columns': columns, 'q': q, 'today': today, 'due_count': due.count(),
         'channel_choices': Interaction.CHANNELS,
-    })
+        'board_url': request.get_full_path(),
+    }
+    if partial and columns:
+        params = request.GET.copy()
+        params.pop('column', None)
+        params.pop('limit', None)
+        context.update(column=columns[0], board_url=request.path + ('?' + params.urlencode() if params else ''))
+        return render(request, 'crm/outreach_column.html', context)
+    return render(request, 'crm/outreach_board.html', context)
 
 @allowed
 def complete(request):
@@ -163,6 +174,16 @@ def lead_action(request,pk):
         if wants_json:return JsonResponse({'error':error},status=code)
         messages.error(request,error)
     else:
+        if wants_json and request.headers.get('X-Outreach-Board') == '1':
+            from .models import Interaction
+
+            latest = row.interactions.filter(kind__in=('call', 'message')).order_by('-occurred_at', '-pk').first()
+            return JsonResponse({
+                'status': row.status, 'reply_state': row.reply_state,
+                'follow_up_on': row.follow_up_on,
+                'last_outreach': timezone.localtime(latest.occurred_at).strftime('%d.%m.%Y %H:%M') if latest else '',
+                'channel': latest.get_channel_display() if latest else '',
+            })
         if wants_json:
             from .templatetags.ui import stage_badge
             return JsonResponse({'status':row.status,'reply_state':row.reply_state,'actions':render_to_string('crm/components/lead_actions.html',{'row':row},request=request),'badge':render_to_string('crm/components/status.html',stage_badge(row.status)),**live_metrics(request.user),'counted':counted,'work':summary(request.user),'clients':Company.objects.filter(admitted_at__isnull=False,status='Клиент').count()})

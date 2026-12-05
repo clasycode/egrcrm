@@ -174,3 +174,15 @@ class OutreachBoardTests(TestCase):
         self.company.refresh_from_db()
         self.assertEqual((self.company.status, self.company.reply_state), ('В работе', ''))
         self.assertEqual(Interaction.objects.count(), 1)
+
+    def test_board_quick_refusal_returns_status_without_rendering_metrics(self):
+        from unittest.mock import patch
+
+        with patch('crm.work_views.live_metrics', side_effect=AssertionError('unexpected dashboard render')):
+            response = self.client.post(f'/companies/{self.company.pk}/lead-action/', {
+                'action': 'refusal', 'previous_status': self.company.status,
+                'previous_reply': self.company.reply_state,
+            }, HTTP_ACCEPT='application/json', HTTP_X_OUTREACH_BOARD='1')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['status'], 'Отказ')
+        self.assertNotContains(self.client.get('/outreach/'), self.company.name)

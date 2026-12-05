@@ -710,3 +710,80 @@ tbody>tr:focus-within{background:#eef0e8}
 @media (max-width: 620px) {
   .outreach-board { grid-auto-columns: minmax(13.5rem, 78vw); }
 }
+
+.workspace-main:has([data-outreach-board]) {
+  max-width: 1800px;
+  padding-inline: clamp(16px, 2vw, 36px);
+}
+.outreach-board {
+  grid-auto-columns: minmax(13.5rem, 1fr);
+  gap: clamp(.85rem, 1.15vw, 1.35rem);
+}
+.outreach-column {
+  padding: .7rem;
+  background: #f3f1ec;
+  border-color: #e9e5db;
+}
+.outreach-column[data-column="working"] { background: #f8f6f1; }
+.outreach-column-header { margin: .2rem .2rem .9rem; }
+.outreach-column h2 { font-size: .86rem; font-weight: 600; }
+.outreach-count { background: #eae6dc; border-radius: 20px; padding: .1rem .45rem; }
+.outreach-stack { display: grid; gap: .68rem; }
+.outreach-card {
+  margin: 0;
+  padding: .8rem .85rem;
+  border-color: #e8e4da;
+  box-shadow: 0 2px 6px #211a0d08;
+}
+.outreach-card-header { display: flex; justify-content: space-between; gap: .5rem; align-items: start; }
+.outreach-card h3 { font-family: inherit; font-size: .9rem; line-height: 1.4; margin: 0 0 .45rem; }
+.outreach-title { font-weight: 500; line-height: inherit; display: block; overflow-wrap: anywhere; }
+.outreach-quick-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.6rem;
+  min-height: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #777164;
+}
+.outreach-quick-close:hover { background: #f6e8e3; color: #9c3c2a; }
+.outreach-quick-close svg { width: .9rem; height: .9rem; }
+.outreach-card .outreach-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .6rem;
+  padding-top: .55rem;
+  margin-top: .55rem;
+  border-top: 1px solid #efebe1;
+  font-size: .78rem;
+}
+.outreach-contact .contact-quick-actions { gap: .35rem; }
+.outreach-contact .quick-action { width: 1.75rem; min-width: 1.75rem; height: 1.75rem; min-height: 1.75rem; }
+.outreach-contact .quick-action + .quick-action { margin-left: .1rem; }
+.outreach-task { margin-top: .6rem; }
+.outreach-feedback { min-height: 1.1rem; margin-block: .4rem; font-size: .8rem; }
+.outreach-more { display: block; width: 100%; margin-top: .75rem; }
+[data-outreach-board] [hidden] { display: none; }
+#outreach-dialog, #outreach-date-dialog { width: min(94vw, 35rem); }
+#outreach-date-dialog { max-width: 24rem; }
+.outreach-dialog-shell { padding: clamp(1.15rem, 5vw, 1.9rem); }
+.outreach-detail-header { padding-right: 1.8rem; margin-bottom: .85rem; }
+.outreach-detail-header h2 { font: 600 1.3rem/1.35 var(--font-sans, sans-serif); padding: 0; margin: 0 0 .4rem; }
+.outreach-detail-header p { margin: 0; }
+.outreach-details-contacts, [data-board-task-details] {
+  border: 1px solid #e8e3d8;
+  border-radius: 9px;
+  padding: .7rem .85rem;
+  margin-block: .85rem;
+}
+.outreach-details-contacts:empty { display: none; }
+.outreach-form { gap: .9rem; }
+.outreach-close-actions { padding-top: .65rem; border-top: 1px solid #e8e3d8; }
+.outreach-dialog-footer { display: flex; justify-content: end; gap: .6rem; margin-top: 1.1rem; }
+@media (max-width: 620px) {
+  .outreach-board { grid-auto-columns: minmax(13.5rem, 78vw); }
+}

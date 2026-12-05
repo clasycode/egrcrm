@@ -1,0 +1,80 @@
+{% load ui %}
+  <section class="outreach-column" data-column="{{ column.key }}">
+    <header class="outreach-column-header">
+      <h2>{{ column.label }}</h2><span class="outreach-count mono">{{ column.count }}</span>
+    </header>
+    <div class="outreach-stack" data-outreach-stack>
+    {% for row in column.cards %}
+    <article class="outreach-card" data-outreach-card data-follow-up="{{ row.follow_up_on|date:'Y-m-d' }}" draggable="true">
+      <div class="outreach-card-header">
+        <h3><button type="button" class="outreach-title" data-outreach-open title="{{ row.name }}">{{ row.name|company_short_name|default:row.unp }}</button></h3>
+        <button type="button" class="outreach-quick-close" data-quick-refusal aria-label="Отказ: {{ row.name|default:row.unp }}" title="Отказ — убрать с доски">{% ui_icon 'close' %}</button>
+      </div>
+      <p class="outreach-date">{% ui_icon 'clock' %}<span data-card-date>{% if row.last_outreach %}{{ row.last_outreach|date:'d.m.Y H:i' }}{% else %}Обращение не отмечено{% endif %}</span></p>
+      <p class="outreach-channel" data-card-channel {% if not row.last_outreach %}hidden{% endif %}>{% for value, label in channel_choices %}{% if value == row.last_channel %}{{ label }}{% endif %}{% endfor %}{% if not row.last_channel %}Канал не указан{% endif %}</p>
+      <p class="outreach-return small{% if row.follow_up_on and row.follow_up_on <= today %} warning{% endif %}" data-card-return {% if not row.follow_up_on %}hidden{% endif %}>{% if row.follow_up_on %}Вернуться {{ row.follow_up_on|date:'d.m.Y' }}{% endif %}</p>
+      {% if row.do_not_contact %}<p class="warning small">Не связываться</p>{% endif %}
+      {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
+      {% for contact in row.board_contacts|slice:':1' %}
+      <div class="outreach-contact"><span>{{ contact.raw }}</span>
+        {% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
+      {% if row.board_tasks %}
+      <button type="button" class="outreach-task" data-outreach-open data-outreach-tasks title="{{ row.board_tasks.0.title }}">{% ui_icon 'check' %} Задачи</button>
+      {% endif %}
+      <template data-outreach-details>
+        <header class="outreach-detail-header"><h2 id="outreach-dialog-title">{{ row.name|company_short_name|default:row.unp }}</h2>{% if row.name and row.name != row.name|company_short_name %}<p class="small muted">{{ row.name }}</p>{% endif %}</header>
+        <p class="small muted" data-detail-last>{% if row.last_outreach %}Последнее обращение {{ row.last_outreach|date:'d.m.Y H:i' }}{% endif %}</p>
+        {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
+        <div class="outreach-details-contacts">{% for contact in row.board_contacts %}
+          <div class="outreach-contact"><span>{{ contact.raw }}</span>{% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}</div>
+        {% endfor %}</div>
+        {% endif %}
+        {% if row.board_tasks %}
+        <section data-board-task-details><h3>Открытые задачи</h3><ul>{% for task in row.board_tasks %}
+          <li><a href="/tasks/{{ task.pk }}/edit/">{{ task.title }}</a> · {{ task.due_at|date:'d.m.Y H:i' }}</li>
+        {% endfor %}</ul></section>
+        {% endif %}
+        <form method="post" action="/companies/{{ row.pk }}/lead-action/" class="outreach-form">
+          {% csrf_token %}
+          <input type="hidden" name="previous_status" value="{{ row.status }}">
+          <input type="hidden" name="previous_reply" value="{{ row.reply_state }}">
+          <input type="hidden" name="next" value="{{ board_url }}">
+          <label>Этап<select name="column" data-outreach-stage>
+            <option value="working" {% if column.key == 'working' %}selected{% endif %}>В работе</option>
+            <option value="waiting" {% if column.key == 'waiting' %}selected{% endif %}>Ждём ответа</option>
+            <option value="answered" {% if column.key == 'answered' %}selected{% endif %}>Ответили</option>
+            <option value="later" {% if column.key == 'later' %}selected{% endif %}>Вернуться позже</option>
+            <option value="negotiation" {% if column.key == 'negotiation' %}selected{% endif %}>Переговоры</option>
+          </select></label>
+          <label data-board-date {% if column.key != 'later' %}hidden{% endif %}>Дата возврата
+            <input type="date" name="follow_up_on" min="{{ today|date:'Y-m-d' }}" value="{{ row.follow_up_on|date:'Y-m-d' }}">
+          </label>
+          <button type="submit" name="action" value="board_move" class="button--secondary button--small">Сохранить этап</button>
+          {% if not row.do_not_contact %}
+          <div class="outreach-channel-form">
+            <label>Куда написали<select name="channel">
+              <option value="">Выберите канал</option>
+              {% for value, label in channel_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select></label>
+            <button type="submit" name="action" value="record_channel" formnovalidate class="button--ghost button--small">Отметить отправку</button>
+          </div>
+          {% endif %}
+          <div class="outreach-close-actions">
+            <button type="submit" name="action" value="no_reply" formnovalidate class="button--text button--small" {% if row.status != 'В работе' %}hidden{% endif %}>Не ответил</button>
+            <button type="submit" name="action" value="client" formnovalidate class="button--text button--small">Клиент</button>
+            <button type="submit" name="action" value="refusal" formnovalidate class="button--text button--small">Отказ</button>
+          </div>
+        </form>
+        <a class="inline-link small" href="/companies/{{ row.pk }}/?back={{ board_url|urlencode:'' }}">Полная карточка {% ui_icon 'arrow' %}</a>
+      </template>
+    </article>
+    {% endfor %}
+    <p class="outreach-empty small muted" data-empty {% if column.cards %}hidden{% endif %}>Нет компаний</p>
+    </div>
+    {% if column.count > column.limit %}
+    <button class="outreach-more button--ghost button--small" type="button" data-outreach-more="{{ column.limit|add:24 }}">Показать ещё</button>
+    {% endif %}
+  </section>
