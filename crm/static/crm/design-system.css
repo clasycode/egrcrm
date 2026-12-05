@@ -624,25 +624,89 @@ tbody>tr:focus-within{background:#eef0e8}
 
 .outreach-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--space-4, 1rem);
-  align-items: start;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(13.5rem, 1fr);
+  gap: .75rem;
+  align-items: stretch;
+  overflow-x: auto;
+  padding-bottom: .75rem;
 }
-.outreach-column { min-width: 0; }
-.outreach-column h2 { font-size: 1.15rem; }
+.outreach-column {
+  --column-accent: #857c6c;
+  min-height: 18rem;
+  min-width: 0;
+  background: #f0eee8;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: .65rem;
+}
+.outreach-column[data-column="working"] { background: #f5f3ed; }
+.outreach-column[data-column="waiting"] { --column-accent: #ca8027; }
+.outreach-column[data-column="answered"] { --column-accent: #398168; }
+.outreach-column[data-column="later"] { --column-accent: #7862a0; }
+.outreach-column[data-column="negotiation"] { --column-accent: #426d99; }
+.outreach-column-header { display: flex; align-items: center; gap: .45rem; margin: .2rem .15rem .65rem; }
+.outreach-column-header::before {
+  content: "";
+  flex: 0 0 .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--column-accent);
+}
+.outreach-column h2 { font-size: .92rem; margin: 0; }
+.outreach-count { margin-inline-start: auto; font-size: .76rem; color: #605e54; }
 .outreach-card {
-  border-top: 1px solid var(--border, #d6d3c9);
-  padding-block: .85rem;
+  background: #fff;
+  border: 1px solid #e5e0d5;
+  border-radius: 9px;
+  margin-bottom: .55rem;
+  padding: .7rem;
+  cursor: grab;
   overflow-wrap: anywhere;
 }
-.outreach-card h3 { margin: 0; font-size: 1rem; }
-.outreach-card p { margin-block: .25rem; }
-.outreach-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem;
-  margin-top: .5rem;
+.outreach-card:hover { border-color: #b8afa0; }
+.outreach-card.is-dragging { opacity: .48; }
+.outreach-column.is-drop-target { border-color: var(--column-accent); outline: 1px dashed var(--column-accent); outline-offset: -4px; }
+.outreach-card h3 { margin: 0 0 .4rem; font-size: .96rem; }
+.outreach-title {
+  color: inherit;
+  background: none;
+  border: none;
+  text-align: left;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 650;
 }
-.outreach-follow-up { flex-basis: 100%; }
-.outreach-follow-up label { display: block; margin-top: .5rem; }
-.outreach-follow-up input { max-width: 100%; }
+.outreach-title:hover { background: none; text-decoration: underline; }
+.outreach-card p { margin-block: .2rem; }
+.outreach-date, .outreach-channel { font-size: .77rem; color: #605e54; }
+.outreach-date { display: flex; align-items: center; gap: .3rem; }
+.outreach-date svg, .outreach-task svg { width: .82rem; height: .82rem; }
+.outreach-contact { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; font-size: .85rem; margin-top: .4rem; }
+.outreach-contact .contact-quick-actions { margin: 0; }
+.outreach-contact .quick-action { width: 1.65rem; height: 1.65rem; min-width: 1.65rem; min-height: 1.65rem; padding: 0; }
+.outreach-contact .quick-action svg { width: .95rem; height: .95rem; }
+.outreach-task {
+  min-height: 0;
+  padding: .25rem .4rem;
+  margin-top: .4rem;
+  border-radius: 6px;
+  background: #eee9dc;
+  color: #423c2c;
+  font-size: .75rem;
+}
+.outreach-task:hover { background: #e4dcc7; color: #423c2c; }
+.outreach-empty { margin-inline: .15rem; }
+.outreach-dialog-shell { padding: clamp(1rem, 4vw, 1.6rem); position: relative; }
+.outreach-dialog-close { position: absolute; right: .6rem; top: .6rem; }
+.outreach-dialog-shell h2 { padding-right: 2rem; }
+.outreach-details-contacts { margin-block: .75rem; }
+.outreach-form { display: grid; gap: .6rem; margin-block: .9rem; }
+.outreach-form [hidden] { display: none; }
+.outreach-form > button { justify-self: start; }
+.outreach-channel-form, .outreach-close-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.outreach-channel-form { border-top: 1px solid #e5e0d5; padding-top: .6rem; }
+@media (max-width: 620px) {
+  .outreach-board { grid-auto-columns: minmax(13.5rem, 78vw); }
+}

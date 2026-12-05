@@ -152,3 +152,25 @@ class OutreachBoardTests(TestCase):
         url = card + '?' + urlencode({'back': list_path})
         response = self.client.post(url, {'action': 'save', 'notes': 'Оставить фильтр'})
         self.assertRedirects(response, url, fetch_redirect_response=False)
+
+    def test_board_move_and_manual_channel_are_separate(self):
+        from datetime import timedelta
+        from .models import Task
+
+        Contact.objects.create(company=self.company, kind='phone', raw='+375291234567')
+        Task.objects.create(company=self.company, title='Сверить предложение', due_at=timezone.now())
+        board = self.client.get('/outreach/')
+        self.assertContains(board, 'В работе')
+        self.assertContains(board, 'https://t.me/+375291234567')
+        self.assertContains(board, 'Сверить предложение')
+        self.assertFalse(Interaction.objects.exists())
+        self.assertRedirects(self.act('record_channel', channel='telegram'), '/outreach/')
+        self.assertEqual(Interaction.objects.get().channel, 'telegram')
+        future = timezone.localdate() + timedelta(days=1)
+        self.assertRedirects(self.act('board_move', column='later', follow_up_on=future.isoformat()), '/outreach/')
+        self.company.refresh_from_db()
+        self.assertEqual((self.company.status, self.company.follow_up_on), ('Вернуться позже', future))
+        self.assertRedirects(self.act('board_move', column='working'), '/outreach/')
+        self.company.refresh_from_db()
+        self.assertEqual((self.company.status, self.company.reply_state), ('В работе', ''))
+        self.assertEqual(Interaction.objects.count(), 1)

@@ -35,8 +35,13 @@ def change_status(company,user,status):
 
 
 def mark_reply(company,user,state,record_event=True):
+    if state not in ('answered','no_reply'):
+        raise ValidationError('Неизвестная отметка ответа.')
+    set_reply_state(company, user, state, record_event)
+
+
+def set_reply_state(company, user, state, record_event=False):
     if company.status!='В работе':raise ValidationError('Отметка ответа доступна для компаний в работе. Обновите список.')
-    if state not in ('answered','no_reply'):raise ValidationError('Неизвестная отметка ответа.')
     if company.reply_state==state:return
     before=company.reply_state;company.reply_state=state;company.save(update_fields=['reply_state'])
     label=company.get_reply_state_display()
@@ -54,4 +59,48 @@ def schedule_follow_up(company, user, day):
     company.save(update_fields=['follow_up_on'])
     Audit.objects.create(company=company, actor=user, changes={
         'follow_up_on': {'before': before.isoformat() if before else '', 'after': day.isoformat()}
+    })
+
+
+OUTREACH_COLUMNS = {
+    'working': ('В работе', ''),
+    'waiting': ('В работе', 'waiting'),
+    'answered': ('В работе', 'answered'),
+    'later': ('Вернуться позже', None),
+    'negotiation': ('Переговоры', None),
+}
+OUTREACH_STATUSES = frozenset(status for status, _ in OUTREACH_COLUMNS.values())
+
+
+def move_outreach(company, user, column, follow_up_on):
+    from django.forms import DateField
+    from .business import status_choices
+
+    if company.status not in OUTREACH_STATUSES or column not in OUTREACH_COLUMNS:
+        raise ValidationError('Выберите доступный этап активного обращения.')
+    status, reply = OUTREACH_COLUMNS[column]
+    if status not in dict(status_choices()):
+        raise ValidationError('Этот статус выключен в настройках.')
+    if column == 'later':
+        day = DateField(label='Дата возврата').clean(follow_up_on)
+        if day < timezone.localdate():
+            raise ValidationError('Выберите сегодняшнюю или будущую дату.')
+        schedule_follow_up(company, user, day)
+        return
+    change_status(company, user, status)
+    if reply is not None:
+        set_reply_state(company, user, reply, record_event=reply == 'answered')
+
+
+def log_outreach_channel(company, user, channel):
+    if company.status not in OUTREACH_STATUSES or channel not in dict(Interaction.CHANNELS):
+        raise ValidationError('Выберите канал для активного обращения.')
+    if company.do_not_contact or company.contacts.filter(do_not_contact=True).exists():
+        raise ValidationError('У компании или контакта установлен запрет обращений.')
+    Interaction.objects.create(
+        company=company, actor=user, kind='message', result='attempt',
+        channel=channel, note='Отправку сообщения отметил пользователь.',
+    )
+    Audit.objects.create(company=company, actor=user, changes={
+        'interaction': f'Отмечена отправка сообщения: {dict(Interaction.CHANNELS)[channel]}.'
     })

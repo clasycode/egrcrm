@@ -1,5 +1,5 @@
 {% extends 'crm/base.html' %}
-{% load ui %}
+{% load static ui %}
 {% block title %}Обращения{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>Обращения</h1></div>
@@ -10,51 +10,83 @@
 </nav>
 <form method="get" class="filter-bar">
   {% if request.GET.due %}<input type="hidden" name="due" value="1">{% endif %}
-  <label for="outreach-search">Компания</label>
+  <label class="sr-only" for="outreach-search">Компания</label>
   <input id="outreach-search" name="q" value="{{ q }}" placeholder="Название или УНП">
   <button class="button--ghost">Найти</button>
 </form>
-<div class="outreach-board">
+<div class="outreach-board" data-outreach-board>
 {% for column in columns %}
-  <section class="panel outreach-column">
-    <h2>{{ column.label }} <span class="mono">{{ column.page.paginator.count }}</span></h2>
+  <section class="outreach-column" data-column="{{ column.key }}">
+    <header class="outreach-column-header">
+      <h2>{{ column.label }}</h2><span class="outreach-count mono">{{ column.page.paginator.count }}</span>
+    </header>
     {% for row in column.page %}
-    <article class="outreach-card">
-      <h3><a href="/companies/{{ row.pk }}/?back={{ request.get_full_path|urlencode:'' }}">{{ row.name|default:row.unp }}</a></h3>
-      <p class="small muted">{{ row.unp }}{% if row.last_outreach %} · Обращение {{ row.last_outreach|date:'d.m.Y' }}{% endif %}</p>
+    <article class="outreach-card" data-outreach-card draggable="true">
+      <h3><button type="button" class="outreach-title" data-outreach-open>{{ row.name|default:row.unp }}</button></h3>
+      <p class="outreach-date">{% ui_icon 'clock' %}{% if row.last_outreach %}{{ row.last_outreach|date:'d.m.Y H:i' }}{% else %}Обращение не отмечено{% endif %}</p>
+      {% if row.last_outreach %}
+      <p class="outreach-channel">{% for value, label in channel_choices %}{% if value == row.last_channel %}{{ label }}{% endif %}{% endfor %}{% if not row.last_channel %}Канал не указан{% endif %}</p>
+      {% endif %}
       {% if row.follow_up_on %}<p class="small{% if row.follow_up_on <= today %} warning{% endif %}">Вернуться {{ row.follow_up_on|date:'d.m.Y' }}</p>{% endif %}
       {% if row.do_not_contact %}<p class="warning small">Не связываться</p>{% endif %}
-      {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}{% for contact in row.board_contacts|slice:':2' %}
-        <div class="contact-value"><span>{{ contact.raw }}</span><button type="button" class="button--text button--small icon-button" data-copy="{{ contact.raw }}" aria-label="Скопировать контакт">{% ui_icon 'copy' %}</button></div>
-      {% endfor %}{% endif %}
-      <form method="post" action="/companies/{{ row.pk }}/lead-action/" class="outreach-actions">
-        {% csrf_token %}
-        <input type="hidden" name="previous_status" value="{{ row.status }}">
-        <input type="hidden" name="previous_reply" value="{{ row.reply_state }}">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        {% if column.key == 'waiting' %}
-          <button type="submit" name="action" value="answered" class="button--secondary button--small">Ответил</button>
-          <button type="submit" name="action" value="no_reply" class="button--ghost button--small">Не ответил</button>
+      {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
+      {% for contact in row.board_contacts|slice:':1' %}
+      <div class="outreach-contact"><span>{{ contact.raw }}</span>
+        {% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
+      {% if row.board_tasks %}
+      <button type="button" class="outreach-task" data-outreach-open data-outreach-tasks title="{{ row.board_tasks.0.title }}">{% ui_icon 'check' %} Задачи</button>
+      {% endif %}
+      <template data-outreach-details>
+        <h2 id="outreach-dialog-title">{{ row.name|default:row.unp }}</h2>
+        {% if row.last_outreach %}<p class="small muted">Последнее обращение {{ row.last_outreach|date:'d.m.Y H:i' }}</p>{% endif %}
+        {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
+        <div class="outreach-details-contacts">{% for contact in row.board_contacts %}
+          <div class="outreach-contact"><span>{{ contact.raw }}</span>{% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}</div>
+        {% endfor %}</div>
         {% endif %}
-        {% if column.key == 'answered' or column.key == 'later' %}
-          <button type="submit" name="action" value="negotiation" class="button--secondary button--small">В переговоры</button>
+        {% if row.board_tasks %}
+        <section data-board-task-details><h3>Открытые задачи</h3><ul>{% for task in row.board_tasks %}
+          <li><a href="/tasks/{{ task.pk }}/edit/">{{ task.title }}</a> · {{ task.due_at|date:'d.m.Y H:i' }}</li>
+        {% endfor %}</ul></section>
         {% endif %}
-        {% if column.key == 'later' %}
-          <button type="submit" name="action" value="resume" class="button--ghost button--small">В работу</button>
-        {% endif %}
-        {% if column.key != 'waiting' %}
-          <button type="submit" name="action" value="client" class="button--secondary button--small">Клиент</button>
-        {% endif %}
-        <button type="submit" name="action" value="refusal" class="button--ghost button--small">Отказ</button>
-        <details class="outreach-follow-up">
-          <summary>Вернуться позже</summary>
-          <label for="follow-up-{{ row.pk }}">Дата возврата</label>
-          <input type="date" id="follow-up-{{ row.pk }}" name="follow_up_on" min="{{ today|date:'Y-m-d' }}" value="{{ row.follow_up_on|date:'Y-m-d' }}">
-          <button type="submit" name="action" value="follow_up" class="button--secondary button--small">Сохранить дату</button>
-        </details>
-      </form>
+        <form method="post" action="/companies/{{ row.pk }}/lead-action/" class="outreach-form">
+          {% csrf_token %}
+          <input type="hidden" name="previous_status" value="{{ row.status }}">
+          <input type="hidden" name="previous_reply" value="{{ row.reply_state }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <label>Этап<select name="column" data-outreach-stage>
+            <option value="working" {% if column.key == 'working' %}selected{% endif %}>В работе</option>
+            <option value="waiting" {% if column.key == 'waiting' %}selected{% endif %}>Ждём ответа</option>
+            <option value="answered" {% if column.key == 'answered' %}selected{% endif %}>Ответили</option>
+            <option value="later" {% if column.key == 'later' %}selected{% endif %}>Вернуться позже</option>
+            <option value="negotiation" {% if column.key == 'negotiation' %}selected{% endif %}>Переговоры</option>
+          </select></label>
+          <label data-board-date {% if column.key != 'later' %}hidden{% endif %}>Дата возврата
+            <input type="date" name="follow_up_on" min="{{ today|date:'Y-m-d' }}" value="{{ row.follow_up_on|date:'Y-m-d' }}">
+          </label>
+          <button type="submit" name="action" value="board_move" class="button--secondary button--small">Сохранить этап</button>
+          {% if not row.do_not_contact %}
+          <div class="outreach-channel-form">
+            <label>Куда написали<select name="channel">
+              <option value="">Выберите канал</option>
+              {% for value, label in channel_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select></label>
+            <button type="submit" name="action" value="record_channel" class="button--ghost button--small">Отметить отправку</button>
+          </div>
+          {% endif %}
+          <div class="outreach-close-actions">
+            {% if row.status == 'В работе' %}<button type="submit" name="action" value="no_reply" class="button--text button--small">Не ответил</button>{% endif %}
+            <button type="submit" name="action" value="client" class="button--text button--small">Клиент</button>
+            <button type="submit" name="action" value="refusal" class="button--text button--small">Отказ</button>
+          </div>
+        </form>
+        <a class="inline-link small" href="/companies/{{ row.pk }}/?back={{ request.get_full_path|urlencode:'' }}">Полная карточка {% ui_icon 'arrow' %}</a>
+      </template>
     </article>
-    {% empty %}<p class="small muted">Нет компаний.</p>{% endfor %}
+    {% empty %}<p class="outreach-empty small muted">Нет компаний</p>{% endfor %}
     {% if column.page.has_other_pages %}
     <nav class="pagination-actions" aria-label="Страницы колонки {{ column.label }}">
       {% if column.page.has_previous %}<a href="{{ request.path }}?{{ column.previous_query }}">Назад</a>{% endif %}
@@ -65,4 +97,11 @@
   </section>
 {% endfor %}
 </div>
+<dialog id="outreach-dialog" aria-labelledby="outreach-dialog-title">
+  <div class="outreach-dialog-shell">
+    <button type="button" class="button--text icon-button outreach-dialog-close" aria-label="Закрыть" data-outreach-close>{% ui_icon 'close' %}</button>
+    <div data-outreach-dialog-content></div>
+  </div>
+</dialog>
+<script src="{% static 'crm/outreach-board.js' %}?v={{ app_version }}" defer></script>
 {% endblock %}

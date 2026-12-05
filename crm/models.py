@@ -202,6 +202,8 @@ class Interaction(models.Model):
     company = models.ForeignKey(Company,on_delete=models.CASCADE,related_name='interactions')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.SET_NULL)
     kind = models.CharField(max_length=20,choices=[('call','Звонок'),('message','Сообщение вручную'),('reply','Получен ответ'),('note','Заметка')])
+    CHANNELS = [('telegram', 'Telegram'), ('viber', 'Viber'), ('email', 'Email'), ('other', 'Другой канал')]
+    channel = models.CharField(max_length=10, choices=CHANNELS, blank=True, default='')
     result = models.CharField(max_length=20,choices=[('attempt','Попытка'),('answered','Ответ получен'),('negotiation','Переговоры'),('client','Стал клиентом'),('refusal','Отказ'),('other','Другое')])
     note = models.TextField(blank=True)
     occurred_at = models.DateTimeField(default=timezone.now,db_index=True)

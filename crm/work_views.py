@@ -40,25 +40,28 @@ def workday(request):
 def outreach_board(request):
     from django.core.paginator import Paginator
     from django.db.models import OuterRef, Prefetch, Q, Subquery
-    from .models import Contact, Interaction
+    from .models import Contact, Interaction, Task
 
     today = timezone.localdate()
     recent = Interaction.objects.filter(
         company=OuterRef('pk'), kind__in=('call', 'message'),
-    ).order_by('-occurred_at').values('occurred_at')[:1]
+    ).order_by('-occurred_at', '-pk')
     companies = Company.objects.filter(admitted_at__isnull=False).annotate(
-        last_outreach=Subquery(recent),
+        last_outreach=Subquery(recent.values('occurred_at')[:1]),
+        last_channel=Subquery(recent.values('channel')[:1]),
     ).prefetch_related(Prefetch(
         'contacts', queryset=Contact.objects.filter(current=True, kind__in=('phone', 'email'), do_not_contact=False)
-        .order_by('kind', 'pk'), to_attr='board_contacts',
-    ))
+        .order_by('-kind', 'pk')[:3], to_attr='board_contacts',
+    ), Prefetch('tasks', queryset=Task.objects.filter(completed_at__isnull=True)
+                .order_by('due_at', 'pk')[:3], to_attr='board_tasks'))
     q = request.GET.get('q', '').strip()
     if q:
         companies = companies.filter(Q(search_name__contains=q.casefold()) | Q(unp__icontains=q))
     follow_up = companies.filter(status='Вернуться позже')
     due = follow_up.filter(follow_up_on__lte=today)
     stages = [
-        ('waiting', 'Ждём ответа', companies.filter(status='В работе').exclude(reply_state__in=('answered', 'no_reply'))),
+        ('working', 'В работе', companies.filter(status='В работе', reply_state='')),
+        ('waiting', 'Ждём ответа', companies.filter(status='В работе', reply_state='waiting')),
         ('answered', 'Ответили', companies.filter(status='В работе', reply_state='answered')),
         ('later', 'Вернуться позже', follow_up),
         ('negotiation', 'Переговоры', companies.filter(status='Переговоры')),
@@ -77,6 +80,7 @@ def outreach_board(request):
         columns.append({'key': key, 'label': label, 'page': page, **links})
     return render(request, 'crm/outreach_board.html', {
         'columns': columns, 'q': q, 'today': today, 'due_count': due.count(),
+        'channel_choices': Interaction.CHANNELS,
     })
 
 @allowed
@@ -120,7 +124,7 @@ def lead_action(request,pk):
     from django.core.exceptions import ValidationError
     from django.http import JsonResponse
     from django.template.loader import render_to_string
-    from .lead_actions import change_status,mark_reply,schedule_follow_up
+    from .lead_actions import change_status,mark_reply,schedule_follow_up,move_outreach,log_outreach_channel
     from .business import status_choices
     if request.method!='POST':return HttpResponseNotAllowed(['POST'])
     row=get_object_or_404(Company.objects.select_for_update(),pk=pk,admitted_at__isnull=False)
@@ -130,7 +134,7 @@ def lead_action(request,pk):
     error='';code=400
     if request.POST.get('previous_status')!=row.status or request.POST.get('previous_reply')!=row.reply_state:
         error='Компания уже изменена. Обновите список, чтобы увидеть актуальный статус.';code=409
-    elif action not in targets and action not in ('answered','no_reply'):error='Неизвестное действие.'
+    elif action not in targets and action not in ('answered','no_reply','board_move','record_channel'):error='Неизвестное действие.'
     elif action in targets and targets[action] not in dict(status_choices()):error='Этот статус выключен в настройках.'
     elif action=='start' and row.status!='Новая':error='Первое сообщение можно отметить только для новой компании.'
     elif action=='negotiation' and row.status not in ('В работе','Вернуться позже'):error='Сначала переведите компанию в работу.'
@@ -142,7 +146,11 @@ def lead_action(request,pk):
     counted=False
     if not error:
         try:
-            if action == 'follow_up':
+            if action == 'board_move':
+                move_outreach(row, request.user, request.POST.get('column'), request.POST.get('follow_up_on'))
+            elif action == 'record_channel':
+                log_outreach_channel(row, request.user, request.POST.get('channel'))
+            elif action == 'follow_up':
                 from django.forms import DateField
                 day = DateField().clean(request.POST.get('follow_up_on'))
                 if day < timezone.localdate():
