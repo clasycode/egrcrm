@@ -206,6 +206,16 @@ def bulk(request):
     ids=[int(v) for v in request.POST.getlist('selected') if v.isdigit()]
     if request.POST.get('all_filtered')!='on': rows=rows.filter(pk__in=ids)
     action=request.POST.get('action')
+    if action == 'campaign':
+        from django.forms import CharField
+        try:
+            campaign = CharField(max_length=100, required=False).clean(request.POST.get('campaign'))
+        except ValidationError:
+            messages.error(request, 'Название подборки должно быть не длиннее 100 символов.')
+            return redirect('/?' + request.GET.urlencode())
+        count = rows.update(outreach_campaign=campaign)
+        messages.success(request, f'Метка обновлена у {count} компаний.')
+        return redirect('/?' + request.GET.urlencode())
     if action=='website' and not is_owner(request.user):
         from django.http import HttpResponseForbidden
         return HttpResponseForbidden('Платный поиск запускает владелец')

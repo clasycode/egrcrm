@@ -1,0 +1,18 @@
+{% extends 'crm/base.html' %}
+{% load ui %}
+{% block title %}Сделка и подборка{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Сделка и подборка</h1><p>{{ company.name|default:company.unp }}</p></div><a class="button button--ghost" href="/companies/{{ company.pk }}/">К компании</a></div>
+<div class="outreach-report-grid">
+  <section class="panel"><h2>Договорённость</h2>
+  <form method="post">{% csrf_token %}{{ deal_form.as_p }}<button name="action" value="save_deal">Сохранить</button></form>
+  </section>
+  {% if deal %}
+  <section class="panel"><h2>Оплаты</h2><p class="small muted">{% if not received %}Ожидает оплаты{% elif remaining %}Оплачено частично{% else %}Оплачено полностью{% endif %}</p>
+    <p>Получено <strong>{{ received }} {{ deal.currency }}</strong> · Остаток <strong>{{ remaining }} {{ deal.currency }}</strong></p>
+    {% if remaining or payment_form.errors %}<form method="post">{% csrf_token %}{{ payment_form.as_p }}<button name="action" value="add_payment">Записать оплату</button></form>{% endif %}
+    <ul>{% for payment in payments %}<li>{{ payment.paid_on|date:'d.m.Y' }} · {{ payment.amount }} {{ deal.currency }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

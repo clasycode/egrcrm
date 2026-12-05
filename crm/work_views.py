@@ -201,6 +201,7 @@ def lead_action(request,pk):
             latest = row.interactions.filter(kind__in=('call', 'message')).order_by('-occurred_at', '-pk').first()
             return JsonResponse({
                 'status': row.status, 'reply_state': row.reply_state,
+                'deal_url': f'/companies/{row.pk}/outreach-deal/' if action == 'client' else '',
                 'priority': row.outreach_priority,
                 'follow_up_on': row.follow_up_on,
                 'last_outreach': timezone.localtime(latest.occurred_at).strftime('%d.%m.%Y %H:%M') if latest else '',

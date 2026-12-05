@@ -1,0 +1,39 @@
+{% load ui l10n %}
+<div class="outreach-report-grid outreach-finance-grid">
+  <section class="panel">
+    <h2>Что принесли эти обращения</h2>
+    <p class="small muted">Сумма заполнена у {{ won_with_amount }} из {{ won_total }} новых клиентов. Медиана до сделки{% if median_days_to_deal != None %} — {{ median_days_to_deal }} дн.{% else %} появится после первой сделки.{% endif %}</p>
+    {% for item in cohort_money %}
+    <div class="outreach-finance-currency">
+      <header><span>{{ item.currency }}</span><strong>{{ item.paid }} получено</strong></header>
+      <dl>
+        <div><dt>Согласовано</dt><dd>{{ item.agreed }}</dd></div>
+        <div><dt>Остаток</dt><dd>{{ item.outstanding }}</dd></div>
+        <div><dt>На 100 компаний</dt><dd>{{ item.per_hundred }}</dd></div>
+        <div><dt>Средний чек</dt><dd>{{ item.mean }}</dd></div>
+        <div><dt>Медианный чек</dt><dd>{{ item.median }}</dd></div>
+      </dl>
+    </div>
+    {% empty %}<p class="small muted">Для этой группы пока нет сделок с указанной суммой.</p>{% endfor %}
+  </section>
+  <section class="panel">
+    <h2>Оплаты за выбранные даты</h2>
+    <p class="small muted">Деньги по дате поступления, включая оплаты от компаний из других групп.</p>
+    {% for item in payment_totals %}<span class="outreach-currency-total">{{ item.amount }} {{ item.deal__currency }}</span>{% empty %}<p>За эти даты оплат не записано.</p>{% endfor %}
+    {% if payment_trend %}
+    <nav class="page-tabs" aria-label="Валюта графика">{% for currency in payment_currencies %}<a class="page-tab" href="{% query_update currency=currency %}" {% if currency == payment_currency %}aria-current="page"{% endif %}>{{ currency }}</a>{% endfor %}</nav>
+    <div class="outreach-trend outreach-payment-trend" role="img" aria-label="Оплаты по дням в {{ payment_currency }}">
+      {% for point in payment_trend %}<span title="{{ point.day|date:'d.m.Y' }} · {{ point.total }} {{ payment_currency }}" style="height:{{ point.width|unlocalize }}%"></span>{% endfor %}
+    </div>
+    <div class="outreach-axis small muted"><span>{{ payment_trend.0.day|date:'d.m' }}</span><span>{% with last=payment_trend|last %}{{ last.day|date:'d.m' }}{% endwith %}</span></div>
+    {% endif %}
+  </section>
+</div>
+<section class="panel outreach-comparison">
+  <h2>Сравнение рассылок</h2>
+  <p class="small muted">Неделя определяется первым обращением. Свежим группам ещё может не хватить времени на ответ или сделку.</p>
+  <div class="outreach-report-grid">
+    {% include 'crm/outreach_compare_table.html' with title='По неделе первого обращения' rows=weekly_comparison week=True %}
+    {% include 'crm/outreach_compare_table.html' with title='По метке подборки' rows=campaign_comparison week=False %}
+  </div>
+</section>

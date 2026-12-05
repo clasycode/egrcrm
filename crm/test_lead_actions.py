@@ -259,3 +259,32 @@ class OutreachBoardTests(TestCase):
         self.assertEqual((metrics['contacted'], metrics['client'], metrics['answered']), (1, 1, 0))
         self.assertEqual(response.context['activity_count'], 2)
         self.assertContains(response, self.company.name)
+
+    def test_outreach_payment_attribution_and_duplicate_submission(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from uuid import uuid4
+
+        from .models import OutreachPayment
+
+        today = timezone.localdate()
+        first = timezone.now() - timedelta(days=8)
+        Interaction.objects.create(company=self.company, kind='message', result='attempt', occurred_at=first)
+        deal = f'/companies/{self.company.pk}/outreach-deal/'
+        self.assertRedirects(self.client.post(deal, {
+            'action': 'save_deal', 'agreed_amount': '500', 'currency': 'BYN', 'campaign': 'Выборка А',
+        }), deal)
+        payload = {'action': 'add_payment', 'entry_id': str(uuid4()), 'paid_on': today.isoformat(), 'amount': '200'}
+        for _ in range(2):
+            self.assertRedirects(self.client.post(deal, payload), deal)
+        self.assertEqual(OutreachPayment.objects.count(), 1)
+        self.assertContains(self.client.get(deal), 'Оплачено частично')
+        first_day = timezone.localdate(first).isoformat()
+        report = self.client.get('/outreach/analytics/', {'start': first_day, 'end': first_day})
+        self.assertEqual(report.context['cohort_money'][0]['paid'], Decimal('200'))
+        self.assertEqual(report.context['cohort_money'][0]['outstanding'], Decimal('300'))
+        self.assertEqual(report.context['payment_totals'], [])
+        self.assertEqual(report.context['campaign_comparison'][0]['key'], 'Выборка А')
+        report = self.client.get('/outreach/analytics/', {'start': today.isoformat(), 'end': today.isoformat()})
+        self.assertEqual(report.context['cohort_money'], [])
+        self.assertEqual(report.context['payment_totals'][0]['amount'], Decimal('200'))

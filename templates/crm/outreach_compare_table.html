@@ -1,0 +1,13 @@
+<div class="table-scroll">
+<h3>{{ title }}</h3>
+<table>
+<thead><tr><th>Группа</th><th>Компаний</th><th>Переговоры</th><th>Клиенты</th><th>Получено</th></tr></thead>
+<tbody>{% for row in rows %}
+<tr>
+  <td>{% if week %}{{ row.key|date:'d.m.Y' }} <small class="muted">· {{ row.age }} дн. с последнего первого обращения</small>{% else %}{{ row.key|default:'Без метки' }}{% endif %}</td>
+  <td>{{ row.contacted }}</td><td>{{ row.negotiations }}</td><td>{{ row.wins }} · {{ row.win_rate }}%</td>
+  <td>{% for currency, amount in row.paid %}{{ amount }} {{ currency }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+</tr>
+{% empty %}<tr><td colspan="5">Нет данных за выбранный период.</td></tr>{% endfor %}</tbody>
+</table>
+</div>

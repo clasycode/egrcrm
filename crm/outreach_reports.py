@@ -1,4 +1,5 @@
 """Closing and reporting for the sales board."""
+from decimal import Decimal
 from datetime import datetime, time, timedelta
 from hashlib import sha256
 
@@ -146,8 +147,90 @@ def outreach_analytics(request):
     params = request.GET.copy()
     params.pop('page', None)
     params.pop('metric', None)
+    from .outreach_finance import finance_context
+
+    finance = finance_context(cohort, changes, outcomes, groups, start, end, today, valid, request.GET.get('currency'))
     return render(request, 'crm/outreach_analytics.html', {
+        **finance,
         'period': form, 'metrics': metrics, 'cohort_count': sent_total, 'trend': trend, 'activity_count': sum(daily_totals.values()),
         'period_query': params.urlencode(), 'detail_label': detail[0] if detail else '',
         'rows': Paginator(detail[1].order_by('-first_sent', 'pk'), 50).get_page(request.GET.get('page')) if detail else None,
+    })
+
+
+@allowed
+def outreach_deal(request, pk):
+    from django import forms
+    from django.db.models import Sum
+    from uuid import uuid4
+
+    from .models import OutreachDeal, OutreachPayment
+
+    class DealForm(forms.Form):
+        campaign = forms.CharField(label='Подборка / предложение', max_length=100, required=False)
+        agreed_amount = forms.DecimalField(label='Согласованная сумма', max_digits=12, decimal_places=2, min_value=Decimal('0.01'), required=False)
+        currency = forms.ChoiceField(label='Валюта', choices=OutreachDeal.CURRENCIES)
+
+    class PaymentForm(forms.Form):
+        entry_id = forms.UUIDField(widget=forms.HiddenInput)
+        amount = forms.DecimalField(label='Сумма оплаты', max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
+        paid_on = forms.DateField(label='Дата оплаты', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+
+        def clean_paid_on(self):
+            date = self.cleaned_data['paid_on']
+            if date > timezone.localdate():
+                raise forms.ValidationError('Дата оплаты должна быть сегодня или раньше.')
+            return date
+
+    companies = Company.objects.all()
+    if request.method == 'POST':
+        companies = companies.select_for_update()
+    company = get_object_or_404(companies, pk=pk)
+    deal = OutreachDeal.objects.filter(company=company).first()
+    payments = deal.payments.order_by('-paid_on', '-pk') if deal else OutreachPayment.objects.none()
+    received = payments.aggregate(amount=Sum('amount'))['amount'] or Decimal('0')
+    action = request.POST.get('action') if request.method == 'POST' else None
+    deal_form = DealForm(
+        request.POST if action == 'save_deal' else None,
+        initial={'campaign': company.outreach_campaign, 'currency': deal.currency if deal else 'BYN',
+                 'agreed_amount': deal.agreed_amount if deal else None},
+    )
+    payment_form = PaymentForm(
+        request.POST if action == 'add_payment' else None,
+        initial={'entry_id': uuid4(), 'paid_on': timezone.localdate()},
+    )
+    if action == 'save_deal' and deal_form.is_valid():
+        values = deal_form.cleaned_data
+        agreed = values['agreed_amount']
+        if deal and agreed is None:
+            deal_form.add_error('agreed_amount', 'Укажите согласованную сумму сделки.')
+        elif agreed is not None and agreed < received:
+            deal_form.add_error('agreed_amount', 'Сумма меньше уже полученных оплат.')
+        elif received and deal.currency != values['currency']:
+            deal_form.add_error('currency', 'Валюта уже записана в проведённых оплатах.')
+        else:
+            company.outreach_campaign = values['campaign']
+            company.save(update_fields=['outreach_campaign'])
+            if agreed is not None:
+                OutreachDeal.objects.update_or_create(company=company, defaults={
+                    'agreed_amount': agreed, 'currency': values['currency'],
+                })
+            messages.success(request, 'Сохранено.')
+            return redirect(request.path)
+    if action == 'add_payment' and deal and payment_form.is_valid():
+        values = payment_form.cleaned_data
+        existing = OutreachPayment.objects.filter(entry_id=values['entry_id']).first()
+        if existing and existing.deal_id == deal.pk:
+            return redirect(request.path)
+        if existing:
+            payment_form.add_error(None, 'Откройте форму заново.')
+        elif values['amount'] + received > deal.agreed_amount:
+            payment_form.add_error('amount', 'Оплата превышает остаток по сделке.')
+        else:
+            OutreachPayment.objects.create(deal=deal, **values)
+            messages.success(request, 'Оплата записана.')
+            return redirect(request.path)
+    return render(request, 'crm/outreach_deal.html', {
+        'company': company, 'deal': deal, 'deal_form': deal_form, 'payment_form': payment_form,
+        'payments': payments, 'received': received, 'remaining': deal.agreed_amount - received if deal else None,
     })

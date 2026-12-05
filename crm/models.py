@@ -25,6 +25,7 @@ class Company(models.Model):
     activity_checked_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=32, default='Новая')
     reply_state = models.CharField(max_length=16,blank=True,default='',choices=[('', 'Ответ не отмечен'),('waiting','Ждём ответа'),('answered','Ответил'),('no_reply','Не ответил')],db_index=True)
+    outreach_campaign = models.CharField(max_length=100, blank=True, default='', db_index=True)
     outreach_closed_at = models.DateTimeField(null=True, blank=True, db_index=True)
     outreach_priority = models.PositiveSmallIntegerField(null=True, blank=True, choices=[(value, str(value)) for value in range(1, 6)])
     follow_up_on = models.DateField(null=True, blank=True, db_index=True)
@@ -75,6 +76,26 @@ class Contact(models.Model):
     do_not_contact = models.BooleanField(default=False)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['company','kind','raw','source'],name='unique_source_contact')]
+
+
+class OutreachDeal(models.Model):
+    CURRENCIES = [('BYN', 'BYN'), ('USD', 'USD'), ('EUR', 'EUR'), ('RUB', 'RUB')]
+    company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name='outreach_deal')
+    agreed_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, choices=CURRENCIES, default='BYN')
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(agreed_amount__gt=0), name='outreach_deal_positive')]
+
+
+class OutreachPayment(models.Model):
+    deal = models.ForeignKey(OutreachDeal, on_delete=models.CASCADE, related_name='payments')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    paid_on = models.DateField(db_index=True)
+    entry_id = models.UUIDField(unique=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name='outreach_payment_positive')]
 
 class Audit(models.Model):
     company = models.ForeignKey(Company,on_delete=models.CASCADE,related_name='audit')

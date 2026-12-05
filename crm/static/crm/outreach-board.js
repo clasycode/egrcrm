@@ -117,6 +117,12 @@
       const nowDue = !!result.follow_up_on && result.follow_up_on <= board.dataset.today;
       due.textContent = Number(due.textContent) + Number(nowDue) - Number(wasDue);
       message(action === 'refusal' ? 'Отказ сохранён.' : 'Сохранено.');
+      if (result.deal_url) {
+        const link = document.createElement('a');
+        link.href = result.deal_url;
+        link.textContent = 'Записать сумму сделки';
+        feedback.append(' ', link);
+      }
     } catch (error) {
       if (changed) {
         source.querySelector('[data-outreach-stack]').insertBefore(card, next);
