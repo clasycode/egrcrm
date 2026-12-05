@@ -1,0 +1,68 @@
+{% extends 'crm/base.html' %}
+{% load ui %}
+{% block title %}Обращения{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Обращения</h1></div>
+<nav class="page-tabs" aria-label="Подборки обращений">
+  <a class="page-tab" href="{% query_update due='' %}" {% if not request.GET.due %}aria-current="page"{% endif %}>Все активные</a>
+  <a class="page-tab" href="{% query_update due='1' %}" {% if request.GET.due %}aria-current="page"{% endif %}>Сегодня и просрочено <span class="mono">{{ due_count }}</span></a>
+  <a class="page-tab" href="/work/?tab=no_reply">Не ответили</a>
+</nav>
+<form method="get" class="filter-bar">
+  {% if request.GET.due %}<input type="hidden" name="due" value="1">{% endif %}
+  <label for="outreach-search">Компания</label>
+  <input id="outreach-search" name="q" value="{{ q }}" placeholder="Название или УНП">
+  <button class="button--ghost">Найти</button>
+</form>
+<div class="outreach-board">
+{% for column in columns %}
+  <section class="panel outreach-column">
+    <h2>{{ column.label }} <span class="mono">{{ column.page.paginator.count }}</span></h2>
+    {% for row in column.page %}
+    <article class="outreach-card">
+      <h3><a href="/companies/{{ row.pk }}/?back={{ request.get_full_path|urlencode:'' }}">{{ row.name|default:row.unp }}</a></h3>
+      <p class="small muted">{{ row.unp }}{% if row.last_outreach %} · Обращение {{ row.last_outreach|date:'d.m.Y' }}{% endif %}</p>
+      {% if row.follow_up_on %}<p class="small{% if row.follow_up_on <= today %} warning{% endif %}">Вернуться {{ row.follow_up_on|date:'d.m.Y' }}</p>{% endif %}
+      {% if row.do_not_contact %}<p class="warning small">Не связываться</p>{% endif %}
+      {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}{% for contact in row.board_contacts|slice:':2' %}
+        <div class="contact-value"><span>{{ contact.raw }}</span><button type="button" class="button--text button--small icon-button" data-copy="{{ contact.raw }}" aria-label="Скопировать контакт">{% ui_icon 'copy' %}</button></div>
+      {% endfor %}{% endif %}
+      <form method="post" action="/companies/{{ row.pk }}/lead-action/" class="outreach-actions">
+        {% csrf_token %}
+        <input type="hidden" name="previous_status" value="{{ row.status }}">
+        <input type="hidden" name="previous_reply" value="{{ row.reply_state }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% if column.key == 'waiting' %}
+          <button type="submit" name="action" value="answered" class="button--secondary button--small">Ответил</button>
+          <button type="submit" name="action" value="no_reply" class="button--ghost button--small">Не ответил</button>
+        {% endif %}
+        {% if column.key == 'answered' or column.key == 'later' %}
+          <button type="submit" name="action" value="negotiation" class="button--secondary button--small">В переговоры</button>
+        {% endif %}
+        {% if column.key == 'later' %}
+          <button type="submit" name="action" value="resume" class="button--ghost button--small">В работу</button>
+        {% endif %}
+        {% if column.key != 'waiting' %}
+          <button type="submit" name="action" value="client" class="button--secondary button--small">Клиент</button>
+        {% endif %}
+        <button type="submit" name="action" value="refusal" class="button--ghost button--small">Отказ</button>
+        <details class="outreach-follow-up">
+          <summary>Вернуться позже</summary>
+          <label for="follow-up-{{ row.pk }}">Дата возврата</label>
+          <input type="date" id="follow-up-{{ row.pk }}" name="follow_up_on" min="{{ today|date:'Y-m-d' }}" value="{{ row.follow_up_on|date:'Y-m-d' }}">
+          <button type="submit" name="action" value="follow_up" class="button--secondary button--small">Сохранить дату</button>
+        </details>
+      </form>
+    </article>
+    {% empty %}<p class="small muted">Нет компаний.</p>{% endfor %}
+    {% if column.page.has_other_pages %}
+    <nav class="pagination-actions" aria-label="Страницы колонки {{ column.label }}">
+      {% if column.page.has_previous %}<a href="{{ request.path }}?{{ column.previous_query }}">Назад</a>{% endif %}
+      <span>{{ column.page.number }} / {{ column.page.paginator.num_pages }}</span>
+      {% if column.page.has_next %}<a href="{{ request.path }}?{{ column.next_query }}">Далее</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
+{% endblock %}

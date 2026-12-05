@@ -1,0 +1,1 @@
+{% load ui %}<div class="active-filters">{% for chip in filter_chips %}<a class="filter-chip" href="{{ chip.url }}" title="Убрать фильтр {{ chip.label }}">{{ chip.label }}: {{ chip.value|truncatechars:40 }}{% ui_icon 'close' %}</a>{% endfor %}{% if filter_chips %}<a class="button--text small" href="/">Сбросить всё</a>{% endif %}</div>

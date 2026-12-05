@@ -11,7 +11,11 @@ def company_query(request):
     rows = Company.objects.filter(admitted_at__isnull=False).select_related('owner').prefetch_related('contacts','activities')
     q = request.GET.get('q','').strip()
     from .normalization import search_contact
-    if q: rows = rows.filter(Q(unp__icontains=q)|Q(search_name__contains=q.casefold())|Q(contacts__raw__icontains=q)|Q(contacts__normalized__contains=search_contact(q))).distinct()
+    if q:
+        matches = Q(unp__icontains=q) | Q(search_name__contains=q.casefold()) | Q(contacts__raw__icontains=q)
+        if normalized := search_contact(q):
+            matches |= Q(contacts__normalized__contains=normalized)
+        rows = rows.filter(matches).distinct()
     if request.GET.get('new'): rows = rows.filter(status='Новая')
     if request.GET.get('unviewed')=='1':rows=rows.filter(viewed_at__isnull=True)
     if request.GET.get('unprocessed')=='1': rows=rows.exclude(reviews__user=request.user)
@@ -86,7 +90,7 @@ def companies(request):
     from .forms import ActivityFilterForm
     from .progress import collection_progress
     from .presentation import list_context
-    return render(request,'crm/list.html',{**list_context(request),'phone_results':PHONE_RESULTS,'activity_options':__import__('crm.models',fromlist=['Activity']).Activity.objects.filter(current=True).values('code','name').distinct().order_by('code')[:1000],'team':team(),'regions':Company.objects.exclude(region='').values_list('region',flat=True).distinct(),'states':Company.objects.exclude(egr_state='').values_list('egr_state',flat=True).distinct(),'progress':collection_progress(),'activity_form':ActivityFilterForm(request.GET),'rows':rows,'q':request.GET.get('q',''),'statuses':status_choices(),'query':params.urlencode()})
+    return render(request,'crm/list.html',{**list_context(request),'phone_results':PHONE_RESULTS,'activity_options':__import__('crm.models',fromlist=['Activity']).Activity.objects.filter(current=True).values('code','name').distinct().order_by('code')[:1000],'team':team(),'regions':Company.objects.exclude(region='').values_list('region',flat=True).distinct(),'states':Company.objects.exclude(egr_state='').values_list('egr_state',flat=True).distinct(),'progress':collection_progress(),'activity_form':ActivityFilterForm(request.GET),'rows':rows,'q':request.GET.get('q',''),'statuses':status_choices(),'query':params.urlencode(),'list_return_url':request.get_full_path()})
 
 @allowed
 def companies_export(request):
@@ -300,7 +304,14 @@ def reset_imports(request):
 def company_fragment(request):
     from django.core.paginator import Paginator
     params=request.GET.copy();params.pop('page',None)
-    return render(request,'crm/company_table.html',{'rows':Paginator(company_query(request),50).get_page(request.GET.get('page')),'query':params.urlencode(),'statuses':status_choices()})
+    from .presentation import list_context
+    query = request.GET.urlencode()
+    return render(request, 'crm/company_fragment.html', {
+        **list_context(request),
+        'rows': Paginator(company_query(request), 50).get_page(request.GET.get('page')),
+        'query': params.urlencode(), 'statuses': status_choices(),
+        'list_return_url': '/?' + query if query else '/',
+    })
 
 @owner_only
 def job_fragment(request):

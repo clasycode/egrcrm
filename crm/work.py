@@ -18,6 +18,16 @@ def log(company,actor,**changes): Audit.objects.create(company=company,actor=act
 
 @allowed
 def company(request,pk):
+    from urllib.parse import urlsplit
+
+    back = request.GET.get('back', '')
+    # Only the two local list routes can be used as return destinations.
+    try:
+        parts = urlsplit(back)
+    except ValueError:
+        parts = None
+    if not back.startswith('/') or back.startswith('//') or not parts or parts.path not in ('/', '/outreach/') or '\\' in back:
+        back = '/work/' if request.GET.get('work') else '/'
     row=get_object_or_404(Company,pk=pk)
     task_form=TaskForm(auto_id='task_%s');interaction_form=InteractionForm(initial={'occurred_at':timezone.localtime()},company=row,auto_id='interaction_%s');manual_form=ManualContactForm(auto_id='manual_%s')
     if request.method=='POST':
@@ -27,7 +37,7 @@ def company(request,pk):
             if status in dict(status_choices()):
                 try:change_status(row,request.user,status)
                 except ValidationError as exc:
-                    messages.error(request,' '.join(exc.messages));return redirect(request.path)
+                    messages.error(request,' '.join(exc.messages));return redirect(request.get_full_path())
             changes={}
             for key,value in [('notes',request.POST.get('notes','')),('do_not_contact',request.POST.get('do_not_contact')=='on')]:
                 if getattr(row,key)!=value: changes[key]={'before':getattr(row,key),'after':value};setattr(row,key,value)
@@ -37,12 +47,12 @@ def company(request,pk):
                 if row.owner_id!=(target.pk if target else None): changes['owner']={'before':row.owner_id,'after':target.pk if target else None};row.owner=target
             if changes:
                 row.save(update_fields=list(changes));log(row,request.user,**changes)
-            return redirect(request.path)
+            return redirect(request.get_full_path())
         if action=='task':
             task_form=TaskForm(request.POST,auto_id='task_%s')
             if task_form.is_valid():
                 task=task_form.save(commit=False);task.company=row;task.created_by=request.user;task.owner=task.owner or request.user;task.save()
-                log(row,request.user,task=f'Создана задача «{task.title}»');return redirect(request.path)
+                log(row,request.user,task=f'Создана задача «{task.title}»');return redirect(request.get_full_path())
         if action=='interaction':
             interaction_form=InteractionForm(request.POST,company=row,auto_id='interaction_%s')
             if row.do_not_contact and request.POST.get('kind') in ('call','message'):
@@ -50,11 +60,11 @@ def company(request,pk):
             elif interaction_form.is_valid():
                 contact=interaction_form.cleaned_data.get('contact')
                 if contact and contact.do_not_contact and interaction_form.cleaned_data['kind'] in ('call','message'):
-                    messages.error(request,'Для контакта установлен запрет обращений');return redirect(request.path)
+                    messages.error(request,'Для контакта установлен запрет обращений');return redirect(request.get_full_path())
                 event=interaction_form.save(commit=False);event.company=row;event.actor=request.user;event.save()
                 if row.status=='В работе' and (event.kind=='reply' or event.result=='answered'):
                     mark_reply(row,request.user,'answered',record_event=False)
-                log(row,request.user,interaction=f'{event.get_kind_display()}: {event.get_result_display()} — {event.note}');return redirect(request.path)
+                log(row,request.user,interaction=f'{event.get_kind_display()}: {event.get_result_display()} — {event.note}');return redirect(request.get_full_path())
         if action=='manual':
             manual_form=ManualContactForm(request.POST,auto_id='manual_%s')
             if manual_form.is_valid():
@@ -63,18 +73,18 @@ def company(request,pk):
 
                 if row.admitted_at is None and (row.contacts.filter(kind='phone').exists() or (row.kind==1 and row.contacts.filter(kind='email').exists())):
                     row.admitted_at=timezone.now();row.save(update_fields=['admitted_at'])
-                log(row,request.user,contact=f'Добавлен ручной контакт {contact.raw}');return redirect(request.path)
+                log(row,request.user,contact=f'Добавлен ручной контакт {contact.raw}');return redirect(request.get_full_path())
         if action == 'egr_profile':
             from .jobs import enqueue_profile
             if row.country != 'BY' or len(row.unp) != 9 or not row.unp.isascii() or not row.unp.isdecimal():
                 messages.error(request, 'Для обновления требуется белорусский УНП из девяти цифр.')
-                return redirect(request.path)
+                return redirect(request.get_full_path())
             if row.kind == 2 and not is_owner(request.user):
                 return HttpResponseBadRequest('История ИП доступна владельцу.')
             job = enqueue_profile(row.unp)
             return redirect(f'/jobs/{job.pk}/')
         if action=='ack_changes':
-            row.source_change_seen_at=timezone.now();row.save(update_fields=['source_change_seen_at']);return redirect(request.path)
+            row.source_change_seen_at=timezone.now();row.save(update_fields=['source_change_seen_at']);return redirect(request.get_full_path())
     if row.viewed_at is None:
         row.viewed_at=timezone.now();row.save(update_fields=['viewed_at'])
     source_owner = is_owner(request.user)
@@ -83,7 +93,7 @@ def company(request,pk):
         contacts = contacts.exclude(source='ЕГР')
     common=set(Contact.objects.exclude(company=row).filter(normalized__in=contacts.exclude(normalized='').values('normalized')).values_list('normalized',flat=True))
     events=[]
-    labels={'notes':'Заметки','status':'Статус','do_not_contact':'Запрет обращения','owner':'Ответственный','reply_state':'Ответ на первое сообщение'}
+    labels={'notes':'Заметки','status':'Статус','do_not_contact':'Запрет обращения','owner':'Ответственный','reply_state':'Ответ на первое сообщение','follow_up_on':'Дата возврата'}
     for entry in row.audit.select_related('actor').order_by('-created_at')[:100]:
         parts=[]
         for key,value in entry.changes.items():
@@ -93,7 +103,7 @@ def company(request,pk):
             parts.append(f'{labels.get(key,key)}: {value.get("before","")} → {value.get("after","")}' if isinstance(value,dict) else str(value))
         events.append({'at':entry.created_at,'actor':entry.actor,'text':'; '.join(parts)})
     from .company_data import registry_profile
-    return render(request,'crm/detail.html',{'row':row,**registry_profile(row, source_owner),'statuses':status_choices()+([] if row.status in dict(status_choices()) else [(row.status,row.status)]),'team':team(),'task_form':task_form,'interaction_form':interaction_form,'manual_form':manual_form,'contacts':contacts,'common':common,'events':events,'recent_outreach':row.interactions.filter(kind__in=['call','message'],occurred_at__gte=timezone.now()-timedelta(days=1)).exists(),'last_outreach':row.interactions.filter(kind__in=['call','message']).aggregate(at=Max('occurred_at'))['at'],'snapshots':row.snapshots.all()[:30],'review_form':ReviewForm(initial={'company':row.pk}),'own_review':row.reviews.filter(user=request.user).first()})
+    return render(request,'crm/detail.html',{'row':row,'back_url':back,**registry_profile(row, source_owner),'statuses':status_choices()+([] if row.status in dict(status_choices()) else [(row.status,row.status)]),'team':team(),'task_form':task_form,'interaction_form':interaction_form,'manual_form':manual_form,'contacts':contacts,'common':common,'events':events,'recent_outreach':row.interactions.filter(kind__in=['call','message'],occurred_at__gte=timezone.now()-timedelta(days=1)).exists(),'last_outreach':row.interactions.filter(kind__in=['call','message']).aggregate(at=Max('occurred_at'))['at'],'snapshots':row.snapshots.all()[:30],'review_form':ReviewForm(initial={'company':row.pk}),'own_review':row.reviews.filter(user=request.user).first()})
 
 @allowed
 def company_status(request,pk):

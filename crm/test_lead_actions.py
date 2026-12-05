@@ -110,3 +110,45 @@ class QuickLeadTests(TestCase):
         self.row.refresh_from_db();self.assertEqual(self.row.reply_state,'answered')
         self.assertEqual(Interaction.objects.filter(company=self.row,kind='reply').count(),1)
         self.assertEqual(summary(self.user)['done'],1)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False)
+class OutreachBoardTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('outreach-owner', is_staff=True)
+        self.client.force_login(self.user)
+        self.company = Company.objects.create(
+            unp='900123457', name='Компания для возврата', kind=1, admitted_at=timezone.now(),
+            status='В работе', reply_state='answered',
+        )
+
+    def act(self, action, **fields):
+        self.company.refresh_from_db()
+        return self.client.post(f'/companies/{self.company.pk}/lead-action/', {
+            'action': action, 'next': '/outreach/', 'previous_status': self.company.status,
+            'previous_reply': self.company.reply_state, **fields,
+        })
+
+    def test_follow_up_is_due_and_closing_it_preserves_reply_history(self):
+        self.assertRedirects(self.act('follow_up', follow_up_on=timezone.localdate().isoformat()), '/outreach/')
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.follow_up_on, timezone.localdate())
+        self.assertContains(self.client.get('/outreach/?due=1'), self.company.name)
+        self.assertContains(self.client.get('/work/'), 'Пора вернуться к обращению')
+        self.assertRedirects(self.act('negotiation'), '/outreach/')
+        self.company.refresh_from_db()
+        self.assertIsNone(self.company.follow_up_on)
+        self.assertEqual((self.company.status, self.company.reply_state), ('Переговоры', 'answered'))
+        self.assertNotContains(self.client.get('/outreach/?due=1'), self.company.name)
+        self.assertFalse(CompanyReview.objects.exists())
+
+    def test_filtered_return_url_is_preserved_through_card_write(self):
+        list_path = '/?q=900123457&kind=1&page=2'
+        card = f'/companies/{self.company.pk}/'
+        self.assertEqual(self.client.get(card, {'back': list_path}).context['back_url'], list_path)
+        self.assertEqual(self.client.get(card, {'back': '//example.org'}).context['back_url'], '/')
+        self.assertContains(self.client.get('/companies/fragment/?q=900123457'), '?back=')
+        from urllib.parse import urlencode
+        url = card + '?' + urlencode({'back': list_path})
+        response = self.client.post(url, {'action': 'save', 'notes': 'Оставить фильтр'})
+        self.assertRedirects(response, url, fetch_redirect_response=False)

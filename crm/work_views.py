@@ -22,7 +22,8 @@ def work_context(user,goal=None,review=None,tab="new",q="",page=1):
     queue=Paginator(rows.order_by('-admitted_at','pk'),20).get_page(page)
     from .models import Interaction
     today=timezone.localdate()
-    return {'work':stats,'goal_form':goal if goal is not None else GoalForm(initial={'target':stats['target']}),'review_form':review if review is not None else ReviewForm(),'queue':queue,'lead_tabs':choices,'lead_tab':selected,'q':q,'work_report':report(user,today-timedelta(days=13),today),'today_reviews':reviews.filter(completed_at__date=today).select_related('company').order_by('-completed_at'),'outreach_today':Interaction.objects.filter(actor=user,kind='message',occurred_at__date=today).values('company_id').distinct().count(),'replies_today':Interaction.objects.filter(actor=user,kind='reply',occurred_at__date=today).values('company_id').distinct().count()}
+    due = companies.filter(status='Вернуться позже', follow_up_on__lte=today).order_by('follow_up_on', 'pk')
+    return {'follow_ups_due':due[:5],'follow_ups_due_count':due.count(),'work':stats,'goal_form':goal if goal is not None else GoalForm(initial={'target':stats['target']}),'review_form':review if review is not None else ReviewForm(),'queue':queue,'lead_tabs':choices,'lead_tab':selected,'q':q,'work_report':report(user,today-timedelta(days=13),today),'today_reviews':reviews.filter(completed_at__date=today).select_related('company').order_by('-completed_at'),'outreach_today':Interaction.objects.filter(actor=user,kind='message',occurred_at__date=today).values('company_id').distinct().count(),'replies_today':Interaction.objects.filter(actor=user,kind='reply',occurred_at__date=today).values('company_id').distinct().count()}
 
 @allowed
 def workday(request):
@@ -33,6 +34,50 @@ def workday(request):
         messages.success(request,'Цель сохранена на сегодня и для следующих дней. Прошлые дни не изменены.')
         return redirect('/work/')
     return render(request,'crm/workday.html',work_context(request.user,goal=goal,tab=request.GET.get('tab'),q=request.GET.get('q','').strip(),page=request.GET.get('page')))
+
+
+@allowed
+def outreach_board(request):
+    from django.core.paginator import Paginator
+    from django.db.models import OuterRef, Prefetch, Q, Subquery
+    from .models import Contact, Interaction
+
+    today = timezone.localdate()
+    recent = Interaction.objects.filter(
+        company=OuterRef('pk'), kind__in=('call', 'message'),
+    ).order_by('-occurred_at').values('occurred_at')[:1]
+    companies = Company.objects.filter(admitted_at__isnull=False).annotate(
+        last_outreach=Subquery(recent),
+    ).prefetch_related(Prefetch(
+        'contacts', queryset=Contact.objects.filter(current=True, kind__in=('phone', 'email'), do_not_contact=False)
+        .order_by('kind', 'pk'), to_attr='board_contacts',
+    ))
+    q = request.GET.get('q', '').strip()
+    if q:
+        companies = companies.filter(Q(search_name__contains=q.casefold()) | Q(unp__icontains=q))
+    follow_up = companies.filter(status='Вернуться позже')
+    due = follow_up.filter(follow_up_on__lte=today)
+    stages = [
+        ('waiting', 'Ждём ответа', companies.filter(status='В работе').exclude(reply_state__in=('answered', 'no_reply'))),
+        ('answered', 'Ответили', companies.filter(status='В работе', reply_state='answered')),
+        ('later', 'Вернуться позже', follow_up),
+        ('negotiation', 'Переговоры', companies.filter(status='Переговоры')),
+    ]
+    if request.GET.get('due') == '1':
+        stages = [('later', 'Сегодня и просрочено', due)]
+    columns = []
+    for key, label, rows in stages:
+        order = ('follow_up_on', 'pk') if key == 'later' else ('-last_outreach', '-pk')
+        page = Paginator(rows.order_by(*order), 20).get_page(request.GET.get(key))
+        params = request.GET.copy()
+        links = {}
+        for direction, number in [('previous', page.number - 1), ('next', page.number + 1)]:
+            params[key] = number
+            links[f'{direction}_query'] = params.urlencode()
+        columns.append({'key': key, 'label': label, 'page': page, **links})
+    return render(request, 'crm/outreach_board.html', {
+        'columns': columns, 'q': q, 'today': today, 'due_count': due.count(),
+    })
 
 @allowed
 def complete(request):
@@ -75,12 +120,12 @@ def lead_action(request,pk):
     from django.core.exceptions import ValidationError
     from django.http import JsonResponse
     from django.template.loader import render_to_string
-    from .lead_actions import change_status,mark_reply
+    from .lead_actions import change_status,mark_reply,schedule_follow_up
     from .business import status_choices
     if request.method!='POST':return HttpResponseNotAllowed(['POST'])
     row=get_object_or_404(Company.objects.select_for_update(),pk=pk,admitted_at__isnull=False)
     action=request.POST.get('action')
-    targets={'start':'В работе','not_fit':'Не подходит','negotiation':'Переговоры','client':'Клиент','refusal':'Отказ'}
+    targets={'start':'В работе','not_fit':'Не подходит','negotiation':'Переговоры','client':'Клиент','refusal':'Отказ','resume':'В работе','follow_up':'Вернуться позже'}
     wants_json=request.headers.get('Accept')=='application/json'
     error='';code=400
     if request.POST.get('previous_status')!=row.status or request.POST.get('previous_reply')!=row.reply_state:
@@ -88,12 +133,22 @@ def lead_action(request,pk):
     elif action not in targets and action not in ('answered','no_reply'):error='Неизвестное действие.'
     elif action in targets and targets[action] not in dict(status_choices()):error='Этот статус выключен в настройках.'
     elif action=='start' and row.status!='Новая':error='Первое сообщение можно отметить только для новой компании.'
-    elif action=='negotiation' and row.status!='В работе':error='Сначала переведите компанию в работу.'
-    elif action in ('client','refusal') and row.status not in ('В работе','Переговоры'):error='Сначала переведите компанию в работу.'
+    elif action=='negotiation' and row.status not in ('В работе','Вернуться позже'):error='Сначала переведите компанию в работу.'
+    elif action in ('client','refusal') and row.status not in ('В работе','Переговоры','Вернуться позже'):error='Сначала переведите компанию в работу.'
+    elif action == 'resume' and row.status != 'Вернуться позже':
+        error = 'Эта компания не отложена.'
+    elif action == 'follow_up' and row.status not in ('В работе', 'Переговоры', 'Вернуться позже'):
+        error = 'Назначить дату можно для активного обращения.'
     counted=False
     if not error:
         try:
-            if action in targets:counted=change_status(row,request.user,targets[action])
+            if action == 'follow_up':
+                from django.forms import DateField
+                day = DateField().clean(request.POST.get('follow_up_on'))
+                if day < timezone.localdate():
+                    raise ValidationError('Выберите сегодняшнюю или будущую дату.')
+                schedule_follow_up(row, request.user, day)
+            elif action in targets:counted=change_status(row,request.user,targets[action])
             else:mark_reply(row,request.user,action)
         except ValidationError as exc:error=' '.join(exc.messages)
     if error:

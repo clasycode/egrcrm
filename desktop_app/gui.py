@@ -65,6 +65,7 @@ class Application:
             info=account_command(self.python,self.root,self.env,'inspect')
             if not info['owners']:
                 self.account_done=threading.Event();self.account_ok=False
+                self.emit('progress','Первый запуск. Создайте свою учётную запись владельца.')
                 self.emit('create',None)
                 while not self.account_done.wait(.2):
                     if self.cancel.is_set():return
@@ -76,13 +77,14 @@ class Application:
         except Exception as error:self.emit('error',str(error))
     def account(self,action):
         owners=account_command(self.python,self.root,self.env,'inspect')['owners'] if action=='reset' else []
-        prompt='Логин владельца:' + ('\nДоступные владельцы: '+', '.join(owners) if owners else '')
-        username=simpledialog.askstring('Учётная запись',prompt,parent=self.window)
+        title = 'Первый запуск — создание владельца' if action == 'create' else 'Восстановление доступа'
+        prompt=('Придумайте свой логин для входа в CRM:' if action == 'create' else 'Логин владельца:') + ('\nДоступные владельцы: '+', '.join(owners) if owners else '')
+        username=simpledialog.askstring(title,prompt,parent=self.window)
         if username is None:return False
         while True:
-            password=simpledialog.askstring('Учётная запись','Новый пароль (не менее 8 символов):',show='•',parent=self.window)
+            password=simpledialog.askstring(title,'Новый пароль (не менее 8 символов):',show='•',parent=self.window)
             if password is None:return False
-            confirmation=simpledialog.askstring('Учётная запись','Повторите пароль:',show='•',parent=self.window)
+            confirmation=simpledialog.askstring(title,'Повторите пароль:',show='•',parent=self.window)
             if confirmation is None:return False
             if password!=confirmation:messagebox.showerror('Пароль','Пароли не совпали.',parent=self.window);continue
             result=account_command(self.python,self.root,self.env,action,{'username':username,'password':password})
@@ -117,7 +119,7 @@ class Application:
                     except Exception as error:messagebox.showerror('Ошибка',str(error),parent=self.window)
                     finally:self.account_done.set()
                 elif kind=='ready':
-                    self.ready=True;self.status.set('CRM работает. Браузер можно закрыть — сбор продолжится. Для завершения используйте кнопку ниже.')
+                    self.ready=True;self.status.set('CRM готова. Войдите в браузере под своим логином. Для остановки приложения нажмите «Остановить и закрыть».')
                     for button in self.buttons:button.configure(state='normal')
                     webbrowser.open(URL)
                 elif kind=='existing':

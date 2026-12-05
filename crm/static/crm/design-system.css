@@ -621,3 +621,28 @@ tbody>tr:focus-within{background:#eef0e8}
 @media(max-width:1050px){.lead-card{grid-template-columns:minmax(190px,1fr) minmax(200px,1fr)}.lead-card-controls{grid-column:1/-1;border-top:1px solid var(--border-soft);padding-top:12px;flex-direction:row;align-items:center;justify-content:space-between}.lead-card-controls .lead-actions{max-width:none;margin:0}}
 @media(max-width:620px){.lead-tabs a{padding:10px;font-size:12px}.lead-card{grid-template-columns:minmax(0,1fr);padding:18px;gap:18px}.lead-card-controls{flex-direction:column;align-items:flex-start}.lead-context{margin-left:0}.lead-toolbar{align-items:stretch;flex-direction:column}.lead-card-contact .contact-value{max-width:100%}.lead-actions button{min-height:40px;padding:9px 11px}}
 .lead-help summary{font-size:13px;cursor:pointer;color:var(--text-muted);margin:12px 0}.lead-help[open] summary{margin-bottom:18px}
+
+.outreach-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-4, 1rem);
+  align-items: start;
+}
+.outreach-column { min-width: 0; }
+.outreach-column h2 { font-size: 1.15rem; }
+.outreach-card {
+  border-top: 1px solid var(--border, #d6d3c9);
+  padding-block: .85rem;
+  overflow-wrap: anywhere;
+}
+.outreach-card h3 { margin: 0; font-size: 1rem; }
+.outreach-card p { margin-block: .25rem; }
+.outreach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-top: .5rem;
+}
+.outreach-follow-up { flex-basis: 100%; }
+.outreach-follow-up label { display: block; margin-top: .5rem; }
+.outreach-follow-up input { max-width: 100%; }

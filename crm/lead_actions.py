@@ -21,6 +21,9 @@ def change_status(company,user,status):
         raise ValidationError('У компании или контакта установлен запрет обращений. Сначала проверьте его в карточке.')
     company.status=status
     fields=['status']
+    if company.follow_up_on and status != 'Вернуться позже':
+        company.follow_up_on = None
+        fields.append('follow_up_on')
     if status=='В работе' and before=='Новая':
         company.reply_state='waiting';fields.append('reply_state')
         Interaction.objects.create(company=company,actor=user,kind='message',result='attempt',note='Первое сообщение отмечено отправленным: компания переведена в работу.')
@@ -40,3 +43,15 @@ def mark_reply(company,user,state,record_event=True):
     if record_event:
         Interaction.objects.create(company=company,actor=user,kind='reply' if state=='answered' else 'note',result='answered' if state=='answered' else 'other',note=f'Быстрая отметка: {label}.')
     Audit.objects.create(company=company,actor=user,changes={'reply_state':{'before':before,'after':state}})
+
+
+def schedule_follow_up(company, user, day):
+    change_status(company, user, 'Вернуться позже')
+    if company.follow_up_on == day:
+        return
+    before = company.follow_up_on
+    company.follow_up_on = day
+    company.save(update_fields=['follow_up_on'])
+    Audit.objects.create(company=company, actor=user, changes={
+        'follow_up_on': {'before': before.isoformat() if before else '', 'after': day.isoformat()}
+    })

@@ -25,6 +25,7 @@ class Company(models.Model):
     activity_checked_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=32, default='Новая')
     reply_state = models.CharField(max_length=16,blank=True,default='',choices=[('', 'Ответ не отмечен'),('waiting','Ждём ответа'),('answered','Ответил'),('no_reply','Не ответил')],db_index=True)
+    follow_up_on = models.DateField(null=True, blank=True, db_index=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,blank=True,on_delete=models.SET_NULL)
     do_not_contact = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
