@@ -787,3 +787,55 @@ tbody>tr:focus-within{background:#eef0e8}
 @media (max-width: 620px) {
   .outreach-board { grid-auto-columns: minmax(13.5rem, 78vw); }
 }
+
+.outreach-column-tools {
+  margin-bottom: .65rem;
+  color: #686254;
+  font-size: .76rem;
+}
+.outreach-column-tools summary {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  cursor: pointer;
+  padding: .3rem .15rem;
+}
+.outreach-column-tools summary svg { width: .9rem; height: .9rem; }
+.outreach-column-tools input, .outreach-column-tools select {
+  display: block;
+  width: 100%;
+  min-height: 2rem;
+  margin-top: .35rem;
+  font-size: .78rem;
+}
+.outreach-wait { color: #78602f; }
+.outreach-task { display: flex; align-items: start; gap: .35rem; text-align: left; }
+.outreach-task svg { flex: 0 0 .82rem; margin-top: .15rem; }
+.outreach-task small { display: block; opacity: .8; }
+.outreach-priority {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin-top: .6rem;
+  color: #645e50;
+  font-size: .72rem;
+}
+.outreach-rating { display: flex; gap: .15rem; }
+.outreach-rating button {
+  min-height: 1.55rem;
+  min-width: 1.04rem;
+  border: none;
+  border-radius: 4px;
+  padding: .17rem;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.outreach-rating button span { width: .7rem; height: .32rem; border-radius: 3px; background: #d7d1c4; }
+.outreach-rating button.is-rated span { background: #977333; }
+.outreach-rating button:hover { background: #f0eadc; }
+.outreach-rating button:focus-visible { outline: 2px solid #977333; }
+.outreach-date-presets { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.outreach-close-actions > button { border: 1px solid #e8e3d8; }

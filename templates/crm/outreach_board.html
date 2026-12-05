@@ -30,6 +30,7 @@
   <form class="outreach-dialog-shell" data-date-form>
     <h2 id="outreach-date-title">Когда вернуться к обращению?</h2>
     <label>Дата возврата<input type="date" name="follow_up_on" min="{{ today|date:'Y-m-d' }}" required></label>
+    {% include 'crm/outreach_date_presets.html' %}
     <div class="outreach-dialog-footer">
       <button type="button" class="button--ghost" data-date-cancel>Отмена</button>
       <button type="submit">Перенести</button>

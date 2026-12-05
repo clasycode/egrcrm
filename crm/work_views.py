@@ -38,7 +38,7 @@ def workday(request):
 
 @allowed
 def outreach_board(request):
-    from django.db.models import OuterRef, Prefetch, Q, Subquery
+    from django.db.models import F, OuterRef, Prefetch, Q, Subquery
     from .models import Contact, Interaction, Task
 
     today = timezone.localdate()
@@ -68,6 +68,10 @@ def outreach_board(request):
     if request.GET.get('due') == '1':
         stages = [('later', 'Сегодня и просрочено', due)]
     partial = request.GET.get('column')
+    local_q = request.GET.get('column_q', '').strip()[:150] if partial else ''
+    sort = request.GET.get('column_sort', 'default') if partial else 'default'
+    if sort not in ('default', 'priority', 'recent'):
+        sort = 'default'
     try:
         limit = max(24, int(request.GET.get('limit', 24))) if partial else 24
     except ValueError:
@@ -76,20 +80,36 @@ def outreach_board(request):
     for key, label, rows in stages:
         if partial and key != partial:
             continue
-        order = ('follow_up_on', 'pk') if key == 'later' else ('-last_outreach', '-pk')
+        if local_q:
+            rows = rows.filter(Q(search_name__contains=local_q.casefold()) | Q(unp__icontains=local_q))
+        recent_order = (F('last_outreach').desc(nulls_last=True), '-pk')
+        order = (F('follow_up_on').asc(nulls_last=True), *recent_order) if key == 'later' and sort == 'default' else recent_order
+        priority_sort = sort == 'priority' or (sort == 'default' and request.GET.get('due') == '1')
+        if priority_sort:
+            order = (F('outreach_priority').desc(nulls_last=True), *order)
+        cards = list(rows.order_by(*order)[:limit])
+        for card in cards:
+            if key == 'waiting' and card.last_outreach:
+                card.wait_days = max(0, (today - timezone.localdate(card.last_outreach)).days)
         columns.append({
-            'key': key, 'label': label, 'cards': rows.order_by(*order)[:limit],
-            'count': rows.count(), 'limit': limit,
+            'key': key, 'label': label, 'cards': cards,
+            'count': rows.count(), 'limit': limit, 'search': local_q, 'sort': sort,
         })
     context = {
         'columns': columns, 'q': q, 'today': today, 'due_count': due.count(),
         'channel_choices': Interaction.CHANNELS,
+        'priority_values': range(1, 6),
+        'tomorrow': today + timedelta(days=1),
+        'in_three_days': today + timedelta(days=3),
+        'next_monday': today + timedelta(days=7 - today.weekday()),
         'board_url': request.get_full_path(),
     }
     if partial and columns:
         params = request.GET.copy()
         params.pop('column', None)
         params.pop('limit', None)
+        params.pop('column_q', None)
+        params.pop('column_sort', None)
         context.update(column=columns[0], board_url=request.path + ('?' + params.urlencode() if params else ''))
         return render(request, 'crm/outreach_column.html', context)
     return render(request, 'crm/outreach_board.html', context)
@@ -135,7 +155,7 @@ def lead_action(request,pk):
     from django.core.exceptions import ValidationError
     from django.http import JsonResponse
     from django.template.loader import render_to_string
-    from .lead_actions import change_status,mark_reply,schedule_follow_up,move_outreach,log_outreach_channel
+    from .lead_actions import change_status,mark_reply,schedule_follow_up,move_outreach,log_outreach_channel,set_outreach_priority
     from .business import status_choices
     if request.method!='POST':return HttpResponseNotAllowed(['POST'])
     row=get_object_or_404(Company.objects.select_for_update(),pk=pk,admitted_at__isnull=False)
@@ -145,7 +165,7 @@ def lead_action(request,pk):
     error='';code=400
     if request.POST.get('previous_status')!=row.status or request.POST.get('previous_reply')!=row.reply_state:
         error='Компания уже изменена. Обновите список, чтобы увидеть актуальный статус.';code=409
-    elif action not in targets and action not in ('answered','no_reply','board_move','record_channel'):error='Неизвестное действие.'
+    elif action not in targets and action not in ('answered','no_reply','board_move','record_channel','set_priority'):error='Неизвестное действие.'
     elif action in targets and targets[action] not in dict(status_choices()):error='Этот статус выключен в настройках.'
     elif action=='start' and row.status!='Новая':error='Первое сообщение можно отметить только для новой компании.'
     elif action=='negotiation' and row.status not in ('В работе','Вернуться позже'):error='Сначала переведите компанию в работу.'
@@ -159,6 +179,8 @@ def lead_action(request,pk):
         try:
             if action == 'board_move':
                 move_outreach(row, request.user, request.POST.get('column'), request.POST.get('follow_up_on'))
+            elif action == 'set_priority':
+                set_outreach_priority(row, request.user, request.POST.get('priority'))
             elif action == 'record_channel':
                 log_outreach_channel(row, request.user, request.POST.get('channel'))
             elif action == 'follow_up':
@@ -180,9 +202,11 @@ def lead_action(request,pk):
             latest = row.interactions.filter(kind__in=('call', 'message')).order_by('-occurred_at', '-pk').first()
             return JsonResponse({
                 'status': row.status, 'reply_state': row.reply_state,
+                'priority': row.outreach_priority,
                 'follow_up_on': row.follow_up_on,
                 'last_outreach': timezone.localtime(latest.occurred_at).strftime('%d.%m.%Y %H:%M') if latest else '',
                 'channel': latest.get_channel_display() if latest else '',
+                'wait_days': max(0, (timezone.localdate() - timezone.localdate(latest.occurred_at)).days) if latest else None,
             })
         if wants_json:
             from .templatetags.ui import stage_badge

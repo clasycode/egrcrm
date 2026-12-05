@@ -186,3 +186,20 @@ class OutreachBoardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['status'], 'Отказ')
         self.assertNotContains(self.client.get('/outreach/'), self.company.name)
+
+    def test_scoped_search_and_priority_only_change_the_chosen_column(self):
+        other = Company.objects.create(
+            unp='900123458', name='Другой ответ', kind=1, admitted_at=timezone.now(),
+            status='В работе', reply_state='answered', outreach_priority=2,
+        )
+        response = self.client.post(f'/companies/{self.company.pk}/lead-action/', {
+            'action': 'set_priority', 'priority': 4, 'previous_status': self.company.status,
+            'previous_reply': self.company.reply_state,
+        }, HTTP_ACCEPT='application/json', HTTP_X_OUTREACH_BOARD='1')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['priority'], 4)
+        filtered = self.client.get('/outreach/', {'column': 'answered', 'column_q': '900123457'})
+        self.assertContains(filtered, self.company.name)
+        self.assertNotContains(filtered, other.name)
+        ordered = self.client.get('/outreach/', {'column': 'answered', 'column_sort': 'priority'})
+        self.assertEqual([row.pk for row in ordered.context['column']['cards']], [self.company.pk, other.pk])

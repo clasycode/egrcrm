@@ -93,7 +93,7 @@ def company(request,pk):
         contacts = contacts.exclude(source='ЕГР')
     common=set(Contact.objects.exclude(company=row).filter(normalized__in=contacts.exclude(normalized='').values('normalized')).values_list('normalized',flat=True))
     events=[]
-    labels={'notes':'Заметки','status':'Статус','do_not_contact':'Запрет обращения','owner':'Ответственный','reply_state':'Ответ на первое сообщение','follow_up_on':'Дата возврата'}
+    labels={'notes':'Заметки','status':'Статус','do_not_contact':'Запрет обращения','owner':'Ответственный','reply_state':'Ответ на первое сообщение','follow_up_on':'Дата возврата','outreach_priority':'Приоритет'}
     for entry in row.audit.select_related('actor').order_by('-created_at')[:100]:
         parts=[]
         for key,value in entry.changes.items():

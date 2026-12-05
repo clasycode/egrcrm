@@ -104,3 +104,21 @@ def log_outreach_channel(company, user, channel):
     Audit.objects.create(company=company, actor=user, changes={
         'interaction': f'Отмечена отправка сообщения: {dict(Interaction.CHANNELS)[channel]}.'
     })
+
+
+def set_outreach_priority(company, user, value):
+    from django.forms import IntegerField
+
+    if company.status not in ('Вернуться позже', 'Переговоры') and not (
+        company.status == 'В работе' and company.reply_state == 'answered'
+    ):
+        raise ValidationError('Приоритет доступен для ответивших, переговоров и отложенных обращений.')
+    priority = IntegerField(min_value=1, max_value=5, required=False).clean(value)
+    before = company.outreach_priority
+    if priority == before:
+        return
+    company.outreach_priority = priority
+    company.save(update_fields=['outreach_priority'])
+    Audit.objects.create(company=company, actor=user, changes={
+        'outreach_priority': {'before': before, 'after': priority}
+    })

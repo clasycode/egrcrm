@@ -10,7 +10,8 @@
   let openedCard;
   let opener;
   let pending = false;
-  let expanding = false;
+  const requests = new Map();
+  const searchTimers = new WeakMap();
 
   function message(text, error = false) {
     feedback.textContent = text;
@@ -45,6 +46,16 @@
     reminder.hidden = !date;
     reminder.classList.toggle('warning', !!date && date <= board.dataset.today);
     reminder.textContent = date ? 'Вернуться ' + date.split('-').reverse().join('.') : '';
+    const priority = card.querySelector('[data-card-priority]');
+    priority.hidden = !['answered', 'later', 'negotiation'].includes(column);
+    for (const button of priority.querySelectorAll('[data-priority]')) {
+      const value = Number(button.dataset.priority);
+      button.classList.toggle('is-rated', value <= data.priority);
+      button.setAttribute('aria-pressed', String(value === data.priority));
+    }
+    const waiting = card.querySelector('[data-wait-days]');
+    waiting.hidden = column !== 'waiting' || data.wait_days == null;
+    waiting.textContent = waiting.hidden ? '' : 'Ждём ответа · ' + data.wait_days + ' дн.';
     card.querySelector('[data-card-date]').textContent = data.last_outreach || 'Обращение не отмечено';
     const channel = card.querySelector('[data-card-channel]');
     channel.hidden = !data.last_outreach;
@@ -54,16 +65,18 @@
   }
 
   async function save(card, action, changes = {}) {
-    if (pending || expanding) return;
+    if (pending || requests.size) return;
     const source = card.closest('[data-column]');
     const column = changes.column || source.dataset.column;
     const dueOnly = board.dataset.dueOnly === '1';
     const willBeDue = action === 'board_move'
       ? column === 'later' && changes.follow_up_on && changes.follow_up_on <= board.dataset.today
-      : action === 'record_channel' && !!card.dataset.followUp && card.dataset.followUp <= board.dataset.today;
+      : ['record_channel', 'set_priority'].includes(action) && !!card.dataset.followUp && card.dataset.followUp <= board.dataset.today;
     const wasDue = !!card.dataset.followUp && card.dataset.followUp <= board.dataset.today;
     const removal = ['refusal', 'client', 'no_reply'].includes(action) || (dueOnly && !willBeDue);
-    const destination = removal ? null : board.querySelector('[data-column="' + column + '"]');
+    let destination = removal ? null : board.querySelector('[data-column="' + column + '"]');
+    const filter = destination?.querySelector('[data-column-search]').value.trim().toLowerCase();
+    if (filter && !card.dataset.search.toLowerCase().includes(filter)) destination = null;
     const changed = source !== destination;
     const next = card.nextSibling;
     const form = card.querySelector('template').content.querySelector('form');
@@ -94,6 +107,12 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Не удалось сохранить изменение.');
       if (destination) updateCard(card, result, column);
+      if (action === 'set_priority' && destination) {
+        const sort = destination.querySelector('[data-column-sort]').value;
+        if (sort === 'priority' || (sort === 'default' && dueOnly)) {
+          searchColumn(destination, destination.dataset.loaded);
+        }
+      }
       const due = document.querySelector('[data-due-count]');
       const nowDue = !!result.follow_up_on && result.follow_up_on <= board.dataset.today;
       due.textContent = Number(due.textContent) + Number(nowDue) - Number(wasDue);
@@ -111,39 +130,88 @@
     }
   }
 
-  async function expand(button) {
-    if (pending || expanding) return;
-    expanding = true;
-    button.disabled = true;
-    const column = button.closest('[data-column]');
+  async function loadColumn(column, limit = 24) {
+    requests.get(column)?.abort();
+    const controller = new AbortController();
+    requests.set(column, controller);
+    column.setAttribute('aria-busy', 'true');
+    const previousMore = column.querySelector('[data-outreach-more]');
+    if (previousMore) previousMore.disabled = true;
     const url = new URL(location.href);
     url.searchParams.set('column', column.dataset.column);
-    url.searchParams.set('limit', button.dataset.outreachMore);
+    url.searchParams.set('limit', limit);
+    url.searchParams.set('column_q', column.querySelector('[data-column-search]').value);
+    url.searchParams.set('column_sort', column.querySelector('[data-column-sort]').value);
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, {signal: controller.signal});
       if (!response.ok || response.redirected) throw new Error();
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       const replacement = page.querySelector('[data-column]');
       if (!replacement) throw new Error();
-      column.replaceWith(replacement);
-    } catch (_) {
-      message('Не удалось загрузить остальные карточки.', true);
-      button.disabled = false;
+      if (controller.signal.aborted) return;
+      column.querySelector('[data-outreach-stack]').replaceWith(replacement.querySelector('[data-outreach-stack]'));
+      column.querySelector('.outreach-count').textContent = replacement.querySelector('.outreach-count').textContent;
+      previousMore?.remove();
+      const more = replacement.querySelector('[data-outreach-more]');
+      if (more) column.append(more);
+      column.dataset.loaded = limit;
+      document.dispatchEvent(new Event('crm:table-updated'));
+    } catch (error) {
+      if (error.name !== 'AbortError') message('Не удалось обновить колонку.', true);
     } finally {
-      expanding = false;
+      if (requests.get(column) === controller) {
+        requests.delete(column);
+        column.removeAttribute('aria-busy');
+        if (previousMore) previousMore.disabled = false;
+      }
     }
   }
+
+  function searchColumn(column, limit = 24, delay = 300) {
+    clearTimeout(searchTimers.get(column));
+    searchTimers.set(column, setTimeout(() => {
+      if (pending) searchColumn(column, limit);
+      else loadColumn(column, limit);
+    }, delay));
+  }
+
+  board.addEventListener('input', event => {
+    if (!event.target.matches('[data-column-search]') || event.isComposing) return;
+    const column = event.target.closest('[data-column]');
+    requests.get(column)?.abort();
+    searchColumn(column);
+  });
+  board.addEventListener('compositionend', event => {
+    if (event.target.matches('[data-column-search]')) searchColumn(event.target.closest('[data-column]'));
+  });
+  board.addEventListener('change', event => {
+    if (event.target.matches('[data-column-sort]')) {
+      const column = event.target.closest('[data-column]');
+      searchColumn(column, column.dataset.loaded, 0);
+    }
+  });
+  board.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && event.target.matches('[data-column-search]')) {
+      event.preventDefault();
+      searchColumn(event.target.closest('[data-column]'), 24, 0);
+    }
+  });
 
   board.addEventListener('click', event => {
     const more = event.target.closest('[data-outreach-more]');
     if (more) {
-      expand(more);
+      if (!pending) searchColumn(more.closest('[data-column]'), more.dataset.outreachMore, 0);
       return;
     }
-    if (pending || expanding) return;
+    if (pending || requests.size) return;
     const card = event.target.closest('[data-outreach-card]');
     if (!card) return;
-    if (event.target.closest('[data-quick-refusal]')) {
+    const rating = event.target.closest('[data-priority]');
+    if (rating) {
+      save(card, 'set_priority', {priority: rating.getAttribute('aria-pressed') === 'true' ? '' : rating.dataset.priority});
+      return;
+    }
+    if (event.target.closest('[data-quick-refusal], [data-priority]')) {
       save(card, 'refusal');
       return;
     }
@@ -154,11 +222,21 @@
     content.replaceChildren(card.querySelector('template').content.cloneNode(true));
     showDate();
     dialog.showModal();
+    document.dispatchEvent(new Event('crm:table-updated'));
     if (trigger.hasAttribute('data-outreach-tasks')) {
       content.querySelector('[data-board-task-details]')?.scrollIntoView({block: 'nearest'});
     }
   });
 
+  function applyDatePreset(event) {
+    const button = event.target.closest('[data-date-value]');
+    if (!button) return;
+    const input = button.closest('form').querySelector('[name=follow_up_on]');
+    input.value = button.dataset.dateValue;
+    input.focus();
+  }
+  content.addEventListener('click', applyDatePreset);
+  dateForm.addEventListener('click', applyDatePreset);
   content.addEventListener('change', event => {
     if (event.target.matches('[data-outreach-stage]')) showDate();
   });
@@ -203,7 +281,7 @@
 
   board.addEventListener('dragstart', event => {
     const card = event.target.closest('[data-outreach-card]');
-    if (!card || pending || expanding || event.target.closest('a, input, select, [data-quick-refusal]')) {
+    if (!card || pending || requests.size || event.target.closest('a, input, select, [data-quick-refusal], [data-priority]')) {
       if (card) event.preventDefault();
       return;
     }
