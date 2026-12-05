@@ -1,7 +1,9 @@
 {% extends 'crm/base.html' %}
 {% load ui l10n %}
-{% block title %}Эффективность обращений{% endblock %}
+{% block title %}Эффективность обращений</div>
+{% endblock %}
 {% block content %}
+<div class="outreach-report">
 <div class="page-heading"><div><h1>Эффективность обращений</h1><p>Сколько компаний получили первое сообщение и до чего дошли эти обращения.</p></div><a class="button button--ghost" href="/outreach/">К доске</a></div>
 <div class="outreach-report-period">
   <nav class="page-tabs" aria-label="Быстрые периоды">
@@ -23,7 +25,7 @@
   {% endfor %}
 </div>
 <div class="outreach-report-grid">
-  <section class="panel">
+  <section class="outreach-report-panel">
     <h2>Результаты этой группы</h2>
     <p class="small muted">Компания учитывается один раз в каждом показателе. Результаты после выбранного периода тоже учитываются, если первое обращение было в нём.</p>
     <ul class="outreach-funnel">
@@ -35,14 +37,12 @@
       {% endfor %}
     </ul>
   </section>
-  <section class="panel">
+  <section class="outreach-report-panel">
     <h2>Активность за период</h2>
     <p><strong>{{ activity_count }}</strong> зафиксированных отметок отправки</p>
     {% if activity_count %}
-    <div class="outreach-trend" role="img" aria-label="Отметки отправки по дням">
-      {% for point in trend %}<span title="{{ point.day|date:'d.m.Y' }} · {{ point.total }}" style="height:{{ point.width|unlocalize }}%"></span>{% endfor %}
-    </div>
-    {% endif %}
+      {% include 'crm/outreach_daily_chart.html' with points=trend peak=activity_peak label='Отметки отправки по дням' %}
+    {% else %}<p class="outreach-report-empty">За этот период отправки не отмечены.</p>{% endif %}
     <p class="small muted">Включает повторные записи. Открытия Telegram и Viber не считаются отправками.</p>
   </section>
 </div>
@@ -59,4 +59,5 @@
 </section>
 {% endif %}
 <p class="small muted">«Отмечен ответ» показывает только записанные ответы. Закрытие без продолжения сохраняет неизвестный исход отдельно от отказов и отсутствия ответа.</p>
+</div>
 {% endblock %}

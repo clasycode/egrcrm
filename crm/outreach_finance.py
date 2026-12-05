@@ -89,6 +89,7 @@ def finance_context(cohort, changes, outcomes, groups, start, end, today, valid,
     return {
         'cohort_money': money_totals(deals, paid_cohort, len(companies)),
         'payment_totals': payments_by_currency, 'payment_trend': payment_trend,
+        'payment_peak': max(daily_payment.values(), default=0),
         'payment_currency': selected_currency, 'payment_currencies': currencies,
         'median_days_to_deal': median(days_to_deal) if days_to_deal else None,
         'won_with_amount': won_with_amount, 'won_total': len(days_to_deal),

@@ -958,3 +958,71 @@ html:has([data-outreach-board]) { scrollbar-gutter: stable; }
 .outreach-axis { display: flex; justify-content: space-between; }
 .outreach-comparison { margin-block: 1rem; }
 .outreach-comparison th, .outreach-comparison td { padding-inline: .5rem; }
+
+.outreach-report { max-width: 90rem; margin-inline: auto; }
+.outreach-report .outreach-report-summary,
+.outreach-report .outreach-report-grid { gap: clamp(.85rem, 1.4vw, 1.4rem); margin-block: 0 1.2rem; }
+.outreach-report .outreach-metric,
+.outreach-report-panel {
+  background: #fdfcf8;
+  border: 1px solid #e6e1d6;
+  border-radius: 12px;
+  padding: clamp(1rem, 2vw, 1.55rem);
+}
+.outreach-report .outreach-metric { border-top: 3px solid #a68a55; }
+.outreach-report .outreach-metric:nth-child(2) { border-top-color: #9c7658; }
+.outreach-report .outreach-metric:nth-child(3) { border-top-color: #597e68; }
+.outreach-report-panel h2 { font-size: 1.15rem; line-height: 1.35; margin: 0 0 .45rem; }
+.outreach-report-empty {
+  background: #f2efe7;
+  border-radius: 7px;
+  padding: .65rem .8rem;
+  margin: .55rem 0 0;
+  color: #625e51;
+  font-size: .83rem;
+}
+.outreach-finance-empty .outreach-report-panel { align-self: start; }
+.outreach-report-panel-header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.outreach-report-panel-header h2 { margin: 0; }
+.outreach-report-switch { display: flex; gap: .2rem; padding: .18rem; border-radius: 8px; background: #eeebe1; }
+.outreach-report-switch a { padding: .35rem .65rem; border-radius: 6px; color: #5e594d; font-size: .8rem; }
+.outreach-report-switch a[aria-current] { background: white; color: #27271d; box-shadow: 0 1px 3px #211a0d18; }
+.outreach-comparison-chart { list-style: none; margin: .7rem 0 .25rem; padding: 0; }
+.outreach-comparison-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0 .45rem; color: #554f44; font-size: .78rem; }
+.outreach-comparison-legend span { display: inline-flex; gap: .35rem; align-items: center; }
+.outreach-comparison-legend span::before { content: ''; width: .68rem; height: .68rem; background: var(--series-color); border-radius: 3px; }
+.outreach-comparison [data-series="contacted"] { --series-color: #938265; }
+.outreach-comparison [data-series="negotiations"] { --series-color: #ba804e; }
+.outreach-comparison [data-series="wins"] { --series-color: #60856f; }
+.outreach-comparison-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 25%) minmax(0, 1fr);
+  align-items: center;
+  gap: .8rem;
+  padding: .75rem 0;
+  border-bottom: 1px solid #e9e4da;
+}
+.outreach-comparison-label { display: grid; gap: .2rem; overflow-wrap: anywhere; }
+.outreach-comparison-label strong { font-weight: 500; }
+.outreach-comparison-series { display: grid; gap: .32rem; }
+.outreach-comparison-lane { display: grid; grid-template-columns: minmax(0, 1fr) 3rem; align-items: center; gap: .5rem; }
+.outreach-comparison-lane strong { font-size: .78rem; text-align: end; font-variant-numeric: tabular-nums; }
+.outreach-comparison-track { display: block; height: .48rem; background: #eeeae0; border-radius: 999px; overflow: hidden; }
+.outreach-comparison-track > span { display: block; height: 100%; background: var(--series-color); border-radius: inherit; }
+.outreach-comparison-scale { margin-top: .55rem; }
+.outreach-report-details { margin-top: .9rem; }
+.outreach-report-details summary { cursor: pointer; color: #4a5b4e; font-weight: 500; }
+.outreach-report-details .table-scroll { margin-top: .65rem; }
+.outreach-report-details .table-scroll h3 { margin: .7rem; }
+.outreach-daily-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem; margin: .8rem 0 .5rem; }
+.outreach-daily-scale { display: flex; flex-direction: column; justify-content: space-between; align-items: end; height: 8rem; }
+.outreach-daily-plot .outreach-trend {
+  margin: 0;
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), #e8e3d8 calc(25% - 1px), #e8e3d8 25%);
+  border-color: #d7d1c5;
+}
+.outreach-daily-plot .outreach-axis { margin-top: .3rem; }
+@media (max-width: 540px) {
+  .outreach-comparison-row { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+  .outreach-comparison-label { display: flex; flex-wrap: wrap; justify-content: space-between; }
+}

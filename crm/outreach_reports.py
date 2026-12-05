@@ -150,8 +150,18 @@ def outreach_analytics(request):
     from .outreach_finance import finance_context
 
     finance = finance_context(cohort, changes, outcomes, groups, start, end, today, valid, request.GET.get('currency'))
+    compare_by = 'campaigns' if request.GET.get('compare') == 'campaigns' else 'weeks'
+    compare_rows = finance['campaign_comparison' if compare_by == 'campaigns' else 'weekly_comparison']
+    comparison_peak = max((row['contacted'] for row in compare_rows), default=0)
+    for row in compare_rows:
+        row['series'] = [
+            {'key': key, 'label': label, 'value': row[key], 'width': 100 * row[key] / comparison_peak}
+            for key, label in (('contacted', 'Написали'), ('negotiations', 'Переговоры'), ('wins', 'Клиенты'))
+        ]
     return render(request, 'crm/outreach_analytics.html', {
         **finance,
+        'compare_by': compare_by, 'compare_rows': compare_rows, 'comparison_peak': comparison_peak,
+        'activity_peak': max(daily_totals.values(), default=0),
         'period': form, 'metrics': metrics, 'cohort_count': sent_total, 'trend': trend, 'activity_count': sum(daily_totals.values()),
         'period_query': params.urlencode(), 'detail_label': detail[0] if detail else '',
         'rows': Paginator(detail[1].order_by('-first_sent', 'pk'), 50).get_page(request.GET.get('page')) if detail else None,

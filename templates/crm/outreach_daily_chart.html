@@ -1,0 +1,12 @@
+{% load l10n %}
+<figure class="outreach-daily-chart" aria-label="{{ label }}{% if unit %}, {{ unit }}{% endif %}">
+  <div class="outreach-daily-scale small muted" aria-hidden="true"><span>{{ peak|localize }}{% if unit %} {{ unit }}{% endif %}</span><span>0</span></div>
+  <div class="outreach-daily-plot">
+    <div class="outreach-trend{% if unit %} outreach-payment-trend{% endif %}" role="img" aria-label="{{ label }}{% if unit %}, {{ unit }}{% endif %}">
+      {% for point in points %}
+      <span title="{{ point.day|date:'d.m.Y' }} · {{ point.total|localize }}{% if unit %} {{ unit }}{% endif %}" style="height:{{ point.width|unlocalize }}%"></span>
+      {% endfor %}
+    </div>
+    <figcaption class="outreach-axis small muted"><span>{{ points.0.day|date:'d.m' }}</span><span>{% with last=points|last %}{{ last.day|date:'d.m' }}{% endwith %}</span></figcaption>
+  </div>
+</figure>

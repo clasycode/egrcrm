@@ -1,8 +1,8 @@
 {% load ui l10n %}
-<div class="outreach-report-grid outreach-finance-grid">
-  <section class="panel">
+<div class="outreach-report-grid outreach-finance-grid{% if not cohort_money and not payment_totals %} outreach-finance-empty{% endif %}">
+  <section class="outreach-report-panel">
     <h2>Что принесли эти обращения</h2>
-    <p class="small muted">Сумма заполнена у {{ won_with_amount }} из {{ won_total }} новых клиентов. Медиана до сделки{% if median_days_to_deal != None %} — {{ median_days_to_deal }} дн.{% else %} появится после первой сделки.{% endif %}</p>
+    {% if won_total %}<p class="small muted">Сумма заполнена у {{ won_with_amount }} из {{ won_total }} новых клиентов · медиана до сделки {{ median_days_to_deal }} дн.</p>{% endif %}
     {% for item in cohort_money %}
     <div class="outreach-finance-currency">
       <header><span>{{ item.currency }}</span><strong>{{ item.paid }} получено</strong></header>
@@ -14,26 +14,60 @@
         <div><dt>Медианный чек</dt><dd>{{ item.median }}</dd></div>
       </dl>
     </div>
-    {% empty %}<p class="small muted">Для этой группы пока нет сделок с указанной суммой.</p>{% endfor %}
+    {% empty %}<p class="outreach-report-empty">В этой группе нет сделок с указанной суммой.</p>{% endfor %}
   </section>
-  <section class="panel">
+  <section class="outreach-report-panel">
     <h2>Оплаты за выбранные даты</h2>
-    <p class="small muted">Деньги по дате поступления, включая оплаты от компаний из других групп.</p>
-    {% for item in payment_totals %}<span class="outreach-currency-total">{{ item.amount }} {{ item.deal__currency }}</span>{% empty %}<p>За эти даты оплат не записано.</p>{% endfor %}
+    {% if payment_totals %}<p class="small muted">По дате оплаты, включая компании из других групп.</p>{% endif %}
+    {% for item in payment_totals %}<span class="outreach-currency-total">{{ item.amount }} {{ item.deal__currency }}</span>{% empty %}<p class="outreach-report-empty">За эти даты оплат не записано.</p>{% endfor %}
     {% if payment_trend %}
     <nav class="page-tabs" aria-label="Валюта графика">{% for currency in payment_currencies %}<a class="page-tab" href="{% query_update currency=currency %}" {% if currency == payment_currency %}aria-current="page"{% endif %}>{{ currency }}</a>{% endfor %}</nav>
-    <div class="outreach-trend outreach-payment-trend" role="img" aria-label="Оплаты по дням в {{ payment_currency }}">
-      {% for point in payment_trend %}<span title="{{ point.day|date:'d.m.Y' }} · {{ point.total }} {{ payment_currency }}" style="height:{{ point.width|unlocalize }}%"></span>{% endfor %}
-    </div>
-    <div class="outreach-axis small muted"><span>{{ payment_trend.0.day|date:'d.m' }}</span><span>{% with last=payment_trend|last %}{{ last.day|date:'d.m' }}{% endwith %}</span></div>
+    {% include 'crm/outreach_daily_chart.html' with points=payment_trend peak=payment_peak label='Оплаты по дням' unit=payment_currency %}
     {% endif %}
   </section>
 </div>
-<section class="panel outreach-comparison">
-  <h2>Сравнение рассылок</h2>
-  <p class="small muted">Неделя определяется первым обращением. Свежим группам ещё может не хватить времени на ответ или сделку.</p>
-  <div class="outreach-report-grid">
-    {% include 'crm/outreach_compare_table.html' with title='По неделе первого обращения' rows=weekly_comparison week=True %}
-    {% include 'crm/outreach_compare_table.html' with title='По метке подборки' rows=campaign_comparison week=False %}
-  </div>
+<section class="outreach-report-panel outreach-comparison" id="outreach-compare">
+  <header class="outreach-report-panel-header">
+    <h2>Сравнение рассылок</h2>
+    <nav class="outreach-report-switch" aria-label="Группировка сравнения">
+      <a href="{% query_update compare='weeks' %}#outreach-compare" {% if compare_by == 'weeks' %}aria-current="page"{% endif %}>По неделям</a>
+      <a href="{% query_update compare='campaigns' %}#outreach-compare" {% if compare_by == 'campaigns' %}aria-current="page"{% endif %}>По подборкам</a>
+    </nav>
+  </header>
+  {% if compare_rows %}
+    <div class="outreach-comparison-legend" aria-label="Легенда">
+      <span data-series="contacted">Написали</span><span data-series="negotiations">Переговоры</span><span data-series="wins">Клиенты</span>
+    </div>
+    {% if compare_by == 'campaigns' and compare_rows|length == 1 and not compare_rows.0.key %}
+      <p class="small muted">Все компании в группе «Без метки». Метки можно назначить из карточки компании или массовым действием в списке.</p>
+    {% endif %}
+    <ul class="outreach-comparison-chart" aria-label="Количество компаний по группам">
+      {% for row in compare_rows %}
+        <li class="outreach-comparison-row">
+          <div class="outreach-comparison-label">
+            <strong>{% if compare_by == 'weeks' %}Неделя с {{ row.key|date:'d.m.Y' }}{% else %}{{ row.key|default:'Без метки' }}{% endif %}</strong>
+            <span class="small muted">В клиенты · {{ row.win_rate|localize }}%</span>
+          </div>
+          <div class="outreach-comparison-series">
+            {% for series in row.series %}
+              <div class="outreach-comparison-lane">
+                <span class="sr-only">{{ series.label }}: </span>
+                <span class="outreach-comparison-track" aria-hidden="true"><span data-series="{{ series.key }}" style="width:{{ series.width|unlocalize }}%"></span></span>
+                <strong>{{ series.value }}</strong>
+              </div>
+            {% endfor %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="small muted outreach-comparison-scale">Единая шкала · от 0 до {{ comparison_peak }} компаний</p>
+    <details class="outreach-report-details">
+      <summary>Точные цифры{% if compare_by == 'weeks' %} по неделям{% else %} по подборкам{% endif %}</summary>
+      {% if compare_by == 'weeks' %}
+        {% include 'crm/outreach_compare_table.html' with title='По неделе первого обращения' rows=compare_rows week=True %}
+      {% else %}
+        {% include 'crm/outreach_compare_table.html' with title='По метке подборки' rows=compare_rows week=False %}
+      {% endif %}
+    </details>
+  {% else %}<p class="outreach-report-empty">В выбранном периоде нет первых обращений.</p>{% endif %}
 </section>
