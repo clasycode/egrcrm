@@ -26,7 +26,7 @@ def company(request,pk):
         parts = urlsplit(back)
     except ValueError:
         parts = None
-    if not back.startswith('/') or back.startswith('//') or not parts or parts.path not in ('/', '/outreach/') or '\\' in back:
+    if not back.startswith('/') or back.startswith('//') or not parts or parts.path not in ('/', '/outreach/', '/outreach/analytics/', '/outreach/closed/') or '\\' in back:
         back = '/work/' if request.GET.get('work') else '/'
     row=get_object_or_404(Company,pk=pk)
     task_form=TaskForm(auto_id='task_%s');interaction_form=InteractionForm(initial={'occurred_at':timezone.localtime()},company=row,auto_id='interaction_%s');manual_form=ManualContactForm(auto_id='manual_%s')

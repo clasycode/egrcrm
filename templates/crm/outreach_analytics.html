@@ -1,0 +1,61 @@
+{% extends 'crm/base.html' %}
+{% load ui l10n %}
+{% block title %}Эффективность обращений{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Эффективность обращений</h1><p>Сколько компаний получили первое сообщение и до чего дошли эти обращения.</p></div><a class="button button--ghost" href="/outreach/">К доске</a></div>
+<div class="outreach-report-period">
+  <nav class="page-tabs" aria-label="Быстрые периоды">
+    <a class="page-tab" href="?days=7">7 дней</a><a class="page-tab" href="?days=30">30 дней</a><a class="page-tab" href="?days=90">90 дней</a>
+  </nav>
+  <form method="get" class="filter-bar">
+    <label>Первое обращение с {{ period.start }}</label>
+    <label>По {{ period.end }}</label>
+    <button class="button--secondary">Показать</button>
+  </form>
+  {{ period.errors }}
+</div>
+<div class="outreach-report-summary">
+  {% for metric in metrics|slice:':3' %}
+  <a class="panel outreach-metric" href="?{{ period_query }}&amp;metric={{ metric.key }}#outreach-results">
+    <span>{{ metric.label }}</span><strong>{{ metric.total }}</strong>
+    {% if metric.key != 'contacted' %}<span class="small muted">{% if cohort_count %}{{ metric.share|localize }}% от компаний с первым обращением{% else %}Нет компаний в выбранном периоде{% endif %}</span>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+<div class="outreach-report-grid">
+  <section class="panel">
+    <h2>Результаты этой группы</h2>
+    <p class="small muted">Компания учитывается один раз в каждом показателе. Результаты после выбранного периода тоже учитываются, если первое обращение было в нём.</p>
+    <ul class="outreach-funnel">
+      {% for metric in metrics %}
+      <li><a href="?{{ period_query }}&amp;metric={{ metric.key }}#outreach-results">
+        <span>{{ metric.label }}</span><strong>{{ metric.total }}</strong>
+        <span class="outreach-bar"><span style="width:{{ metric.width|unlocalize }}%"></span></span>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Активность за период</h2>
+    <p><strong>{{ activity_count }}</strong> зафиксированных отметок отправки</p>
+    {% if activity_count %}
+    <div class="outreach-trend" role="img" aria-label="Отметки отправки по дням">
+      {% for point in trend %}<span title="{{ point.day|date:'d.m.Y' }} · {{ point.total }}" style="height:{{ point.width|unlocalize }}%"></span>{% endfor %}
+    </div>
+    {% endif %}
+    <p class="small muted">Включает повторные записи. Открытия Telegram и Viber не считаются отправками.</p>
+  </section>
+</div>
+{% if detail_label %}
+<section class="panel" id="outreach-results">
+  <h2>{{ detail_label }} · {{ rows.paginator.count }}</h2>
+  <ul>{% for row in rows %}<li><a href="/companies/{{ row.pk }}/?back={{ request.get_full_path|urlencode:'' }}">{{ row.name|company_short_name|default:row.unp }}</a> · первое обращение {{ row.first_sent|date:'d.m.Y' }}</li>
+  {% empty %}<li>В выбранном периоде таких компаний нет.</li>{% endfor %}</ul>
+  <div class="pagination-actions">
+    {% if rows.has_previous %}<a href="{% query_update page=rows.previous_page_number %}#outreach-results">Назад</a>{% endif %}
+    {% if rows.has_next %}<a href="{% query_update page=rows.next_page_number %}#outreach-results">Далее</a>{% endif %}
+  </div>
+</section>
+{% endif %}
+<p class="small muted">«Отмечен ответ» показывает только записанные ответы. Закрытие без продолжения сохраняет неизвестный исход отдельно от отказов и отсутствия ответа.</p>
+{% endblock %}

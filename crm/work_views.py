@@ -13,7 +13,7 @@ def work_context(user,goal=None,review=None,tab="new",q="",page=1):
     from django.db.models import Q
     stats=summary(user)
     reviews=CompanyReview.objects.filter(user=user)
-    companies=Company.objects.filter(admitted_at__isnull=False).select_related('owner').prefetch_related('contacts','activities')
+    companies=Company.objects.filter(admitted_at__isnull=False, outreach_closed_at__isnull=True).select_related('owner').prefetch_related('contacts','activities')
     tabs=[('new','Новые',companies.filter(status='Новая')),('working','В работе',companies.filter(status='В работе')),('answered','Ответили',companies.filter(status='В работе',reply_state='answered')),('no_reply','Не ответили',companies.filter(status='В работе',reply_state='no_reply')),('negotiation','Переговоры',companies.filter(status='Переговоры'))]
     selected=tab if tab in [item[0] for item in tabs] else 'new'
     choices=[{'key':key,'label':label,'count':rows.count()} for key,label,rows in tabs]
@@ -45,7 +45,7 @@ def outreach_board(request):
     recent = Interaction.objects.filter(
         company=OuterRef('pk'), kind__in=('call', 'message'),
     ).order_by('-occurred_at', '-pk')
-    companies = Company.objects.filter(admitted_at__isnull=False).annotate(
+    companies = Company.objects.filter(admitted_at__isnull=False, outreach_closed_at__isnull=True).annotate(
         last_outreach=Subquery(recent.values('occurred_at')[:1]),
         last_channel=Subquery(recent.values('channel')[:1]),
     ).prefetch_related(Prefetch(
@@ -60,10 +60,9 @@ def outreach_board(request):
     due = follow_up.filter(follow_up_on__lte=today)
     stages = [
         ('waiting', 'Ждём ответа', companies.filter(status='В работе', reply_state='waiting')),
-        ('answered', 'Ответили', companies.filter(status='В работе', reply_state='answered')),
         ('later', 'Вернуться позже', follow_up),
         ('negotiation', 'Переговоры', companies.filter(status='Переговоры')),
-        ('working', 'В работе', companies.filter(status='В работе', reply_state='')),
+        ('working', 'В работе', companies.filter(status='В работе', reply_state__in=('', 'answered'))),
     ]
     if request.GET.get('due') == '1':
         stages = [('later', 'Сегодня и просрочено', due)]

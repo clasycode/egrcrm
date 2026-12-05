@@ -1,0 +1,20 @@
+{% extends 'crm/base.html' %}
+{% block title %}Закрыть обращения{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Закрыть без продолжения</h1></div>
+<section class="panel outreach-confirm">
+  <h2>Компаний к закрытию: {{ count }}</h2>
+  {% if q or column_q %}
+  <p>Только совпадения в колонке «Ждём ответа»{% if q %} · общий поиск «{{ q }}»{% endif %}{% if column_q %} · поиск по колонке «{{ column_q }}»{% endif %}.</p>
+  {% else %}<p>Вся колонка «Ждём ответа», включая ещё не загруженные карточки.</p>{% endif %}
+  <p>Карточки и история останутся в CRM. Вернуть компании можно во вкладке «Закрытые».</p>
+  <form method="post" class="outreach-confirm-actions">
+    {% csrf_token %}
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="column_q" value="{{ column_q }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <a class="button button--ghost" href="/outreach/{% if q %}?q={{ q|urlencode }}{% endif %}">Отмена</a>
+    {% if count %}<button type="submit">Закрыть {{ count }}</button>{% endif %}
+  </form>
+</section>
+{% endblock %}

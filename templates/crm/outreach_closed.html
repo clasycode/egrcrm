@@ -1,0 +1,32 @@
+{% extends 'crm/base.html' %}
+{% load ui %}
+{% block title %}Закрытые обращения{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Закрытые обращения</h1><a class="button button--ghost" href="/outreach/">К доске</a></div>
+<div class="filter-bar">
+  <form method="get" class="filter-bar">
+    <label class="sr-only" for="closed-query">Компания</label>
+    <input id="closed-query" name="q" value="{{ q }}" placeholder="Название или УНП">
+    <button class="button--ghost">Найти</button>
+  </form>
+  {% if latest_count %}
+  <form method="post">{% csrf_token %}
+    <button type="submit" class="button--secondary" name="batch" value="{{ latest_batch }}">Вернуть последнее закрытие · {{ latest_count }}</button>
+  </form>
+  {% endif %}
+</div>
+<div class="panel table-scroll">
+<table>
+<thead><tr><th>Компания</th><th>Закрыто</th><th>Действие</th></tr></thead>
+<tbody>{% for row in rows %}
+<tr><td><a href="/companies/{{ row.pk }}/?back={{ request.get_full_path|urlencode:'' }}">{{ row.name|company_short_name|default:row.unp }}</a><br><span class="small muted">{{ row.unp }}</span></td>
+<td>{{ row.outreach_closed_at|date:'d.m.Y H:i' }}</td>
+<td><form method="post">{% csrf_token %}<button type="submit" class="button--ghost button--small" name="company" value="{{ row.pk }}">Вернуть на доску</button></form></td></tr>
+{% empty %}<tr><td colspan="3">Закрытых обращений не найдено.</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+<div class="pagination-actions">
+{% if rows.has_previous %}<a href="?q={{ q|urlencode }}&amp;page={{ rows.previous_page_number }}">Назад</a>{% endif %}
+{% if rows.has_next %}<a href="?q={{ q|urlencode }}&amp;page={{ rows.next_page_number }}">Далее</a>{% endif %}
+</div>
+{% endblock %}

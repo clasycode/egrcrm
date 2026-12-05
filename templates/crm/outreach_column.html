@@ -3,6 +3,16 @@
     <header class="outreach-column-header">
       <h2>{{ column.label }}</h2><span class="outreach-count mono">{{ column.count }}</span>
     </header>
+    {% if column.key == 'waiting' %}
+    <form method="get" action="/outreach/close/" class="outreach-bulk-entry">
+      <input type="hidden" name="q" value="{{ q }}">
+      <input type="hidden" name="column_q" value="{{ column.search }}">
+      <details>
+        <summary>Действия с колонкой</summary>
+        <button type="submit" class="button--ghost button--small">Закрыть без продолжения</button>
+      </details>
+    </form>
+    {% endif %}
     <div class="outreach-column-tools">
       <div class="outreach-column-search">
         {% ui_icon 'search' %}
@@ -32,7 +42,7 @@
       <p class="outreach-wait small muted" data-wait-days {% if column.key != 'waiting' or row.wait_days == None %}hidden{% endif %}>{% if row.wait_days != None %}Ждём ответа · {{ row.wait_days }} дн.{% endif %}</p>
       <div class="outreach-card-meta">
       <p class="outreach-channel" data-card-channel {% if not row.last_outreach %}hidden{% endif %}>{% for value, label in channel_choices %}{% if value == row.last_channel %}{{ label }}{% endif %}{% endfor %}{% if not row.last_channel %}Канал не указан{% endif %}</p>
-      <div class="outreach-priority" data-card-priority {% if column.key != 'answered' and column.key != 'later' and column.key != 'negotiation' %}hidden{% endif %}>
+      <div class="outreach-priority" data-card-priority {% if row.reply_state != 'answered' and column.key != 'later' and column.key != 'negotiation' or column.key == 'waiting' %}hidden{% endif %}>
         <div class="outreach-rating" role="group" aria-label="Приоритет {{ row.name|default:row.unp }}">
           {% for value in priority_values %}<button type="button" data-priority="{{ value }}" title="{{ value }} из 5" aria-label="{{ value }} из 5" aria-pressed="{% if row.outreach_priority == value %}true{% else %}false{% endif %}" {% if row.outreach_priority >= value %}class="is-rated"{% endif %}><span></span></button>{% endfor %}
         </div>
@@ -71,7 +81,6 @@
           <label>Этап<select name="column" data-outreach-stage>
             <option value="working" {% if column.key == 'working' %}selected{% endif %}>В работе</option>
             <option value="waiting" {% if column.key == 'waiting' %}selected{% endif %}>Ждём ответа</option>
-            <option value="answered" {% if column.key == 'answered' %}selected{% endif %}>Ответили</option>
             <option value="later" {% if column.key == 'later' %}selected{% endif %}>Вернуться позже</option>
             <option value="negotiation" {% if column.key == 'negotiation' %}selected{% endif %}>Переговоры</option>
           </select></label>

@@ -198,8 +198,64 @@ class OutreachBoardTests(TestCase):
         }, HTTP_ACCEPT='application/json', HTTP_X_OUTREACH_BOARD='1')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['priority'], 4)
-        filtered = self.client.get('/outreach/', {'column': 'answered', 'column_q': '900123457'})
+        filtered = self.client.get('/outreach/', {'column': 'working', 'column_q': '900123457'})
         self.assertContains(filtered, self.company.name)
         self.assertNotContains(filtered, other.name)
-        ordered = self.client.get('/outreach/', {'column': 'answered', 'column_sort': 'priority'})
+        ordered = self.client.get('/outreach/', {'column': 'working', 'column_sort': 'priority'})
         self.assertEqual([row.pk for row in ordered.context['column']['cards']], [self.company.pk, other.pk])
+
+    def test_scoped_close_requires_current_confirmation_and_is_reversible(self):
+        waiting = []
+        for number in range(25):
+            waiting.append(Company.objects.create(
+                unp=str(100000000 + number), name='Пачка', kind=1, admitted_at=timezone.now(),
+                status='В работе', reply_state='waiting',
+            ))
+        untouched = Company.objects.create(
+            unp='900123459', name='Другой список', kind=1, admitted_at=timezone.now(),
+            status='В работе', reply_state='waiting',
+        )
+        fields = {'column_q': 'Пачка'}
+        preview = self.client.get('/outreach/close/', fields)
+        self.assertEqual(preview.context['count'], 25)
+        waiting[0].status = 'Переговоры'
+        waiting[0].save(update_fields=['status'])
+        stale = self.client.post('/outreach/close/', {**fields, 'token': preview.context['token']})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(Company.objects.filter(outreach_closed_at__isnull=False).count(), 0)
+        self.assertRedirects(self.client.post('/outreach/close/', {
+            **fields, 'token': stale.context['token'],
+        }), '/outreach/closed/')
+        self.assertEqual(Company.objects.filter(outreach_closed_at__isnull=False).count(), 24)
+        untouched.refresh_from_db()
+        self.assertIsNone(untouched.outreach_closed_at)
+        closed = self.client.get('/outreach/closed/')
+        self.assertEqual(closed.context['latest_count'], 24)
+        self.assertRedirects(self.client.post('/outreach/closed/', {
+            'batch': closed.context['latest_batch'],
+        }), '/outreach/closed/')
+        self.assertEqual(Company.objects.filter(outreach_closed_at__isnull=False).count(), 0)
+        waiting[1].refresh_from_db()
+        self.assertEqual(waiting[1].reply_state, 'waiting')
+        self.assertFalse(Interaction.objects.exists())
+
+    def test_analytics_counts_late_outcome_from_audit_and_first_sends_once(self):
+        from datetime import timedelta
+        from .models import Audit
+
+        now = timezone.now()
+        first = now - timedelta(days=8)
+        for when in (first, first + timedelta(minutes=5)):
+            Interaction.objects.create(company=self.company, kind='message', result='attempt', occurred_at=when)
+        self.company.status = 'Клиент'
+        self.company.save(update_fields=['status'])
+        Audit.objects.create(company=self.company, changes={'status': {'before': 'Переговоры', 'after': 'Клиент'}})
+        day = timezone.localdate(first)
+        response = self.client.get('/outreach/analytics/', {
+            'start': day.isoformat(), 'end': day.isoformat(), 'metric': 'client',
+        })
+        self.assertEqual(response.status_code, 200)
+        metrics = {metric['key']: metric['total'] for metric in response.context['metrics']}
+        self.assertEqual((metrics['contacted'], metrics['client'], metrics['answered']), (1, 1, 0))
+        self.assertEqual(response.context['activity_count'], 2)
+        self.assertContains(response, self.company.name)

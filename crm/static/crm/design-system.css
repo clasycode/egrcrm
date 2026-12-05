@@ -927,3 +927,22 @@ html:has([data-outreach-board]) { scrollbar-gutter: stable; }
   #outreach-dialog .outreach-channel-form { grid-template-columns: 1fr; }
   #outreach-dialog .outreach-channel-form button { justify-self: end; }
 }
+
+.outreach-bulk-entry { margin: 0 0 .4rem; font-size: .75rem; }
+.outreach-bulk-entry summary { cursor: pointer; color: var(--text-muted); }
+.outreach-bulk-entry button { margin-top: .35rem; }
+.outreach-confirm { max-width: 36rem; }
+.outreach-confirm-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+.outreach-report-period { margin-bottom: 1rem; }
+.outreach-report-summary, .outreach-report-grid { display: grid; gap: .9rem; margin-bottom: 1rem; }
+.outreach-report-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.outreach-report-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.outreach-metric { display: grid; align-content: start; gap: .3rem; text-decoration: none; }
+.outreach-metric:hover { border-color: #9c8350; text-decoration: none; }
+.outreach-metric strong { font-size: clamp(1.7rem, 3vw, 2.7rem); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.outreach-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.outreach-funnel a { display: grid; grid-template-columns: 1fr auto; gap: .3rem; }
+.outreach-bar { grid-column: 1 / -1; height: .45rem; background: #e8e3d8; border-radius: 999px; overflow: hidden; }
+.outreach-bar span { display: block; height: 100%; background: #8e713f; border-radius: inherit; }
+.outreach-trend { display: flex; align-items: end; gap: 2px; min-height: 5rem; height: 8rem; margin-block: .8rem; border-bottom: 1px solid #e8e3d8; }
+.outreach-trend span { flex: 1 1 0; background: #a58d60; border-radius: 3px 3px 0 0; }

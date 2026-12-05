@@ -47,7 +47,7 @@
     reminder.classList.toggle('warning', !!date && date <= board.dataset.today);
     reminder.textContent = date ? 'Вернуться ' + date.split('-').reverse().join('.') : '';
     const priority = card.querySelector('[data-card-priority]');
-    priority.hidden = !['answered', 'later', 'negotiation'].includes(column);
+    priority.hidden = !['later', 'negotiation'].includes(column) && !(column === 'working' && data.reply_state === 'answered');
     for (const button of priority.querySelectorAll('[data-priority]')) {
       const value = Number(button.dataset.priority);
       button.classList.toggle('is-rated', value <= data.priority);
@@ -174,6 +174,12 @@
       else loadColumn(column, limit);
     }, delay));
   }
+
+  board.addEventListener('submit', event => {
+    if (!event.target.matches('.outreach-bulk-entry')) return;
+    event.target.elements.column_q.value = event.target.closest('[data-column]')
+      .querySelector('[data-column-search]').value;
+  });
 
   board.addEventListener('input', event => {
     if (!event.target.matches('[data-column-search]') || event.isComposing) return;

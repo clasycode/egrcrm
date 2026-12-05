@@ -7,6 +7,8 @@
   <a class="page-tab" href="{% query_update due='' %}" {% if not request.GET.due %}aria-current="page"{% endif %}>Все активные</a>
   <a class="page-tab" href="{% query_update due='1' %}" {% if request.GET.due %}aria-current="page"{% endif %}>Сегодня и просрочено <span class="mono" data-due-count>{{ due_count }}</span></a>
   <a class="page-tab" href="/work/?tab=no_reply">Не ответили</a>
+  <a class="page-tab" href="/outreach/closed/">Закрытые</a>
+  <a class="page-tab" href="/outreach/analytics/">Эффективность</a>
 </nav>
 <form method="get" class="filter-bar">
   {% if request.GET.due %}<input type="hidden" name="due" value="1">{% endif %}
