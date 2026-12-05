@@ -3,17 +3,24 @@
     <header class="outreach-column-header">
       <h2>{{ column.label }}</h2><span class="outreach-count mono">{{ column.count }}</span>
     </header>
-    <details class="outreach-column-tools">
-      <summary>{% ui_icon 'search' %} Поиск и порядок</summary>
-      <label class="sr-only" for="outreach-search-{{ column.key }}">Поиск в колонке {{ column.label }}</label>
-      <input id="outreach-search-{{ column.key }}" type="search" data-column-search value="{{ column.search }}" maxlength="150" placeholder="Название или УНП">
-      <label class="sr-only" for="outreach-sort-{{ column.key }}">Порядок в колонке {{ column.label }}</label>
-      <select id="outreach-sort-{{ column.key }}" data-column-sort>
-        <option value="default">По умолчанию</option>
-        <option value="priority" {% if column.sort == 'priority' %}selected{% endif %}>По приоритету</option>
-        <option value="recent" {% if column.sort == 'recent' %}selected{% endif %}>По дате обращения</option>
-      </select>
-    </details>
+    <div class="outreach-column-tools">
+      <div class="outreach-column-search">
+        {% ui_icon 'search' %}
+        <label class="sr-only" for="outreach-search-{{ column.key }}">Поиск в колонке {{ column.label }}</label>
+        <input id="outreach-search-{{ column.key }}" type="search" data-column-search value="{{ column.search }}" maxlength="150" placeholder="Поиск по колонке">
+      </div>
+      <details class="outreach-column-filter">
+        <summary aria-label="Фильтр и порядок: {{ column.label }}" title="Фильтр и порядок">{% ui_icon 'filter' %}</summary>
+        <div class="outreach-column-filter-menu">
+          <label for="outreach-sort-{{ column.key }}">Порядок</label>
+          <select id="outreach-sort-{{ column.key }}" data-column-sort>
+            <option value="default">По умолчанию</option>
+            <option value="priority" {% if column.sort == 'priority' %}selected{% endif %}>По приоритету</option>
+            <option value="recent" {% if column.sort == 'recent' %}selected{% endif %}>По дате обращения</option>
+          </select>
+        </div>
+      </details>
+    </div>
     <div class="outreach-stack" data-outreach-stack>
     {% for row in column.cards %}
     <article class="outreach-card" data-outreach-card data-search="{{ row.search_name }} {{ row.unp }}" data-follow-up="{{ row.follow_up_on|date:'Y-m-d' }}" draggable="true">
@@ -23,7 +30,14 @@
       </div>
       <p class="outreach-date">{% ui_icon 'clock' %}<span data-card-date>{% if row.last_outreach %}{{ row.last_outreach|date:'d.m.Y H:i' }}{% else %}Обращение не отмечено{% endif %}</span></p>
       <p class="outreach-wait small muted" data-wait-days {% if column.key != 'waiting' or row.wait_days == None %}hidden{% endif %}>{% if row.wait_days != None %}Ждём ответа · {{ row.wait_days }} дн.{% endif %}</p>
+      <div class="outreach-card-meta">
       <p class="outreach-channel" data-card-channel {% if not row.last_outreach %}hidden{% endif %}>{% for value, label in channel_choices %}{% if value == row.last_channel %}{{ label }}{% endif %}{% endfor %}{% if not row.last_channel %}Канал не указан{% endif %}</p>
+      <div class="outreach-priority" data-card-priority {% if column.key != 'answered' and column.key != 'later' and column.key != 'negotiation' %}hidden{% endif %}>
+        <div class="outreach-rating" role="group" aria-label="Приоритет {{ row.name|default:row.unp }}">
+          {% for value in priority_values %}<button type="button" data-priority="{{ value }}" title="{{ value }} из 5" aria-label="{{ value }} из 5" aria-pressed="{% if row.outreach_priority == value %}true{% else %}false{% endif %}" {% if row.outreach_priority >= value %}class="is-rated"{% endif %}><span></span></button>{% endfor %}
+        </div>
+      </div>
+      </div>
       <p class="outreach-return small{% if row.follow_up_on and row.follow_up_on <= today %} warning{% endif %}" data-card-return {% if not row.follow_up_on %}hidden{% endif %}>{% if row.follow_up_on %}Вернуться {{ row.follow_up_on|date:'d.m.Y' }}{% endif %}</p>
       {% if row.do_not_contact %}<p class="warning small">Не связываться</p>{% endif %}
       {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
@@ -36,18 +50,12 @@
       {% if row.board_tasks %}
       <button type="button" class="outreach-task" data-outreach-open data-outreach-tasks title="{{ row.board_tasks.0.title }}">{% ui_icon 'check' %}<span>{{ row.board_tasks.0.title }}<small>{{ row.board_tasks.0.due_at|date:'d.m H:i' }}</small></span></button>
       {% endif %}
-      <div class="outreach-priority" data-card-priority {% if column.key != 'answered' and column.key != 'later' and column.key != 'negotiation' %}hidden{% endif %}>
-        <span>Приоритет</span>
-        <div class="outreach-rating" role="group" aria-label="Приоритет {{ row.name|default:row.unp }}">
-          {% for value in priority_values %}<button type="button" data-priority="{{ value }}" title="{{ value }} из 5" aria-label="{{ value }} из 5" aria-pressed="{% if row.outreach_priority == value %}true{% else %}false{% endif %}" {% if row.outreach_priority >= value %}class="is-rated"{% endif %}><span></span></button>{% endfor %}
-        </div>
-      </div>
       <template data-outreach-details>
         <header class="outreach-detail-header"><h2 id="outreach-dialog-title">{{ row.name|company_short_name|default:row.unp }}</h2>{% if row.name and row.name != row.name|company_short_name %}<p class="small muted">{{ row.name }}</p>{% endif %}</header>
         <p class="small muted" data-detail-last>{% if row.last_outreach %}Последнее обращение {{ row.last_outreach|date:'d.m.Y H:i' }}{% endif %}</p>
         {% if not row.do_not_contact and row.kind != 2 or not row.do_not_contact and crm_owner %}
         <div class="outreach-details-contacts">{% for contact in row.board_contacts %}
-          <div class="outreach-contact"><span>{{ contact.raw }}</span>{% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}</div>
+          <div class="outreach-contact"><span class="outreach-contact-value">{{ contact.raw }}</span>{% if contact.kind == 'phone' %}{% phone_actions contact row %}{% endif %}</div>
         {% endfor %}</div>
         {% endif %}
         {% if row.board_tasks %}
